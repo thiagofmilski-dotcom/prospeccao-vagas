@@ -1,0 +1,65 @@
+{
+  "candidato_id": "CAND-001",
+  "organizacao_id": "ORG-PILOTO",
+  "dados_pessoais": {
+    "nome_completo": "",
+    "titulo_profissional_base": "",
+    "email": "",
+    "telefone": "",
+    "cidade_uf": "",
+    "linkedin_url": "",
+    "portfolio_url": ""
+  },
+  "objetivos_alvo": [
+    {
+      "id": "OBJ-01",
+      "nome": "Ex.: Gestão / Processos / Operações",
+      "cargos_equivalentes": [],
+      "palavras_chave_obrigatorias": [],
+      "palavras_chave_excluir": ["estágio", "jovem aprendiz"],
+      "modelos_aceitos": ["Remoto", "Híbrido", "Presencial"],
+      "faixa_salarial_minima": 0
+    }
+  ],
+  "blocos_resumo": [
+    {
+      "id": "RES-01",
+      "tags": ["gestão", "processos", "melhoria contínua", "resultados"],
+      "prioridade_base": 5,
+      "texto": "[Resumo profissional focado no alvo principal]"
+    }
+  ],
+  "experiencias": [
+    {
+      "id": "EXP-01",
+      "empresa": "",
+      "cargo_base": "",
+      "cargos_alternativos_ats": [],
+      "localidade": "",
+      "inicio": "YYYY-MM",
+      "fim": "Atual",
+      "bullets": [
+        {
+          "id": "BUL-01",
+          "tags": ["kpi", "redução de custos", "gestão", "processos"],
+          "prioridade_base": 5,
+          "texto": "[Verbo de ação] + [o que fez] + [métrica/resultado obtido]"
+        }
+      ]
+    }
+  ],
+  "skills_taxonomia": {
+    "gestao_processos": [],
+    "ferramentas_dados": [],
+    "tecnicas_especificas": [],
+    "idiomas": []
+  },
+  "formacao": [
+    {
+      "curso": "",
+      "instituicao": "",
+      "conclusao": "YYYY"
+    }
+  ],
+  "certificacoes": []
+}

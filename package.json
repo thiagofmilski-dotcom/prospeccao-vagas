@@ -1,0 +1,11 @@
+{
+  "name": "prospeccao-vagas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Plataforma Web SaaS + Extensão de Prospecção de Vagas (Motor Zero-Token B2C/B2B)",
+  "scripts": {
+    "cv:generate": "node packages/engine/cli.mjs generate",
+    "cv:test": "node packages/engine/cli.mjs generate --job data/exemplo-vaga.txt --company \"Operadora Logística Exemplo\" --role \"Supervisor de Logística e Supply Chain\" --platform \"LinkedIn\""
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "candidato_id": "CAND-001",
+  "plataformas_prioritarias": ["LinkedIn", "Indeed", "Gupy", "InfoJobs"],
+  "limites_seguranca_diarios": {
+    "LinkedIn": 20,
+    "Indeed": 25,
+    "Gupy": 20,
+    "InfoJobs": 25
+  },
+  "respostas": [
+    {
+      "id": "Q-001",
+      "categoria": "Remuneração",
+      "plataformas": ["Todas"],
+      "padroes": ["pretensão salarial", "salário desejado", "expectativa salarial", "remuneração"],
+      "valor": "",
+      "confirmacao_humana": false
+    },
+    {
+      "id": "Q-002",
+      "categoria": "Disponibilidade",
+      "plataformas": ["Todas"],
+      "padroes": ["disponibilidade para início", "início imediato", "aviso prévio"],
+      "valor": "",
+      "confirmacao_humana": false
+    },
+    {
+      "id": "Q-003",
+      "categoria": "Modelo",
+      "plataformas": ["Todas"],
+      "padroes": ["modelo de trabalho", "remoto", "híbrido", "presencial", "disponibilidade para viagens", "mudança"],
+      "valor": "",
+      "confirmacao_humana": false
+    },
+    {
+      "id": "Q-004",
+      "categoria": "Idiomas",
+      "plataformas": ["Todas"],
+      "padroes": ["nível de inglês", "idioma inglês", "espanhol"],
+      "valor": "",
+      "confirmacao_humana": false
+    },
+    {
+      "id": "Q-005",
+      "categoria": "Contratação",
+      "plataformas": ["Gupy", "LinkedIn", "InfoJobs"],
+      "padroes": ["clt", "pj", "regime de contratação"],
+      "valor": "",
+      "confirmacao_humana": false
+    }
+  ]
+}
