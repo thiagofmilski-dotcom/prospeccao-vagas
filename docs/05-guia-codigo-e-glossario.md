@@ -50,7 +50,7 @@ prospeccao-vagas/
 ├── tests/                            # TESTES AUTOMATIZADOS (node --test — zero dependências npm)
 │   ├── fixtures/profiles.mjs         # Perfis fictícios/anonimizados (Experiente, Operacional, Primeiro Emprego)
 │   ├── helpers/pdf-text-extractor.mjs# Extrator real de texto de PDFs (FlateDecode + ToUnicode CMap) sem dependências externas
-│   └── unit/                         # Suíte de regressão (ats-matcher, cv-renderer + 5 PDFs, linkedin-audit, sheets-sync)
+│   └── unit/                         # Suíte de regressão (ats-matcher, cv-renderer + 5 PDFs + multipágina, cli-regression, linkedin-audit, sheets-sync)
 │
 ├── output/                           # [PRIVADO - NÃO SOBE] Produtos acabados (HTML, PDF e relatório ATS)
 │   └── cvs_gerados/                  # Onde cada currículo sob medida é salvo

@@ -8,12 +8,14 @@ import { fileURLToPath } from "node:url";
  *
  * Princípios (Spec v1.0):
  * - 3 indicadores independentes, transparentes e revisáveis (LGPD Art. 20).
- * - Nunca inventa experiências, resultados ou qualificações.
- * - Suporta nativamente perfis de Primeiro Emprego sem penalizar ausência de experiência formal.
+ * - Qualidade documental 100% independente da vaga analisada.
+ * - Tratamento explícito de informações confirmadas vs. não confirmadas no Perfil Mestre.
+ * - Distinção entre requisitos atendidos, não encontrados, não confirmados e não avaliáveis.
+ * - Suporta Primeiro Emprego sem classificar automaticamente qualquer perfil sem experiências como iniciante.
  * - Preserva `atsScore` como alias retrocompatível para a CLI atual.
  */
 
-export const SCORING_VERSION = "2.0.0";
+export const SCORING_VERSION = "2.1.0";
 export const SCORING_DISCLAIMER =
   "Estimativa de compatibilidade baseada em critérios textuais e estruturais; não representa probabilidade de contratação nem garantia de aprovação em ATS. Você pode revisar, corrigir e contestar qualquer informação do seu Perfil Mestre (LGPD Art. 20).";
 
@@ -69,29 +71,96 @@ function textContainsTerm(normalizedText, rawTerm) {
 }
 
 /**
- * Infere a jornada do candidato preservando o campo explícito `journey_type`.
+ * Verifica se um bloco/item do Perfil Mestre está confirmado pelo candidato.
+ * Itens legados sem o campo explícito continuam considerados confirmados por retrocompatibilidade;
+ * itens com `confirmed: false` ou `confirmado: false` são tratados explicitamente como não confirmados.
  */
-export function resolveJourneyType(profile = {}) {
-  if (profile.journey_type) return profile.journey_type;
-  const hasExperiences = Array.isArray(profile.experiencias) && profile.experiencias.length > 0;
-  return hasExperiences ? "specialist_manager" : "first_job";
+export function isConfirmedItem(item) {
+  if (!item || typeof item !== "object") return true;
+  if (item.confirmed === false || item.confirmado === false) return false;
+  return true;
 }
 
 /**
- * Verifica se a vaga contém termos eliminatórios definidos explicitamente pelo candidato.
+ * Infere a jornada do candidato sem classificar automaticamente como Primeiro Emprego
+ * um profissional experiente que apenas ainda não cadastrou suas experiências.
  */
-export function checkExclusions(profile, jobTitle, jobDescription = "") {
+export function resolveJourneyType(profile = {}) {
+  if (profile.journey_type) return profile.journey_type;
+
+  const hasExperiences = Array.isArray(profile.experiencias) && profile.experiencias.some(isConfirmedItem);
+  if (hasExperiences) return "specialist_manager";
+
+  // Só infere "first_job" se houver sinalização explícita de objetivo de entrada (estágio/aprendiz/primeiro emprego)
+  // e ausência de sinais de senioridade em headlines/resumos
+  const targetText = normalizeText(
+    [
+      profile.objetivo || "",
+      ...(profile.objetivos_alvo || []).flatMap((o) => [o.nome || "", ...(o.cargos_equivalentes || [])])
+    ].join(" ")
+  );
+  const seniorText = normalizeText(
+    [
+      profile.dados_pessoais?.titulo_profissional_base || "",
+      ...(profile.headlines || []).map((h) => h.texto || ""),
+      ...(profile.blocos_resumo || []).map((r) => r.texto || "")
+    ].join(" ")
+  );
+
+  const hasFirstJobIntent = /\b(primeiro emprego|jovem aprendiz|aprendiz|estagio|estagiario|estagiaria)\b/.test(targetText);
+  const hasSeniorSignals = /\b(supervisor|coordenador|gerente|gestor|diretor|senior|pleno|lider|anos de experiencia)\b/.test(
+    `${targetText} ${seniorText}`
+  );
+
+  if (hasFirstJobIntent && !hasSeniorSignals) return "first_job";
+  if (hasSeniorSignals) return "specialist_manager";
+  return "unspecified";
+}
+
+/**
+ * Verifica exclusões definidas pelo candidato tanto no título quanto na descrição da vaga.
+ */
+export function checkExclusions(profile, jobTitle = "", jobDescription = "") {
   const titleNorm = normalizeText(jobTitle);
+  const descNorm = normalizeText(jobDescription);
   const objetivos = profile.objetivos_alvo || [];
   const excludedTerms = objetivos.flatMap((o) => o.palavras_chave_excluir || []);
   const hits = [];
+  const sources = [];
 
   for (const term of excludedTerms) {
-    if (textContainsTerm(titleNorm, term)) {
+    const inTitle = textContainsTerm(titleNorm, term);
+    const inDesc = textContainsTerm(descNorm, term);
+    if (inTitle || inDesc) {
       hits.push(term);
+      sources.push({
+        term,
+        foundIn: inTitle && inDesc ? "title_and_description" : (inTitle ? "title" : "description")
+      });
     }
   }
+
   return [...new Set(hits)];
+}
+
+export function checkExclusionsDetailed(profile, jobTitle = "", jobDescription = "") {
+  const titleNorm = normalizeText(jobTitle);
+  const descNorm = normalizeText(jobDescription);
+  const objetivos = profile.objetivos_alvo || [];
+  const excludedTerms = [...new Set(objetivos.flatMap((o) => o.palavras_chave_excluir || []))];
+  const matches = [];
+
+  for (const term of excludedTerms) {
+    const inTitle = textContainsTerm(titleNorm, term);
+    const inDesc = textContainsTerm(descNorm, term);
+    if (inTitle || inDesc) {
+      matches.push({
+        term,
+        foundIn: inTitle && inDesc ? "title_and_description" : (inTitle ? "title" : "description")
+      });
+    }
+  }
+  return matches;
 }
 
 /**
@@ -111,36 +180,84 @@ export function extractJobKeywords(jobTitle, jobDescription, taxonomy = loadTaxo
 }
 
 /**
- * Constrói texto consolidado apenas com informações reais e confirmadas do perfil.
+ * Separa os textos do Perfil Mestre em corpus estritamente CONFIRMADO vs. NÃO CONFIRMADO.
+ * Dados marcados com `confirmed: false` (ou `confirmado: false`) nunca são promovidos como fatos confirmados.
  */
-function buildConfirmedProfileCorpus(profile = {}) {
-  const parts = [
-    profile.objetivo || "",
-    JSON.stringify(profile.dados_pessoais || {}),
-    JSON.stringify(profile.headlines || []),
-    JSON.stringify(profile.blocos_resumo || []),
-    JSON.stringify(profile.experiencias || []),
-    JSON.stringify(profile.formacao || []),
-    JSON.stringify(profile.cursos || []),
-    JSON.stringify(profile.projetos || []),
-    JSON.stringify(profile.atividades_extracurriculares || []),
-    JSON.stringify(profile.competencias_grupos || []),
-    JSON.stringify(profile.competencias_comportamentais || [])
-  ];
-  return normalizeText(parts.join(" "));
+function buildProfileCorpora(profile = {}) {
+  const confirmedParts = [];
+  const unconfirmedParts = [];
+
+  function pushItem(item, textExtractor = (x) => JSON.stringify(x)) {
+    if (!item) return;
+    if (isConfirmedItem(item)) confirmedParts.push(textExtractor(item));
+    else unconfirmedParts.push(textExtractor(item));
+  }
+
+  if (profile.objetivo) confirmedParts.push(profile.objetivo);
+  if (profile.dados_pessoais) {
+    const dp = profile.dados_pessoais;
+    confirmedParts.push(JSON.stringify(dp));
+  }
+
+  for (const h of profile.headlines || []) pushItem(h);
+  for (const r of profile.blocos_resumo || []) pushItem(r);
+
+  for (const exp of profile.experiencias || []) {
+    if (!isConfirmedItem(exp)) {
+      unconfirmedParts.push(JSON.stringify(exp));
+      continue;
+    }
+    confirmedParts.push(exp.empresa || "", exp.titulo || "", exp.titulo_grupo || "");
+    for (const opt of exp.titulo_principal_opcoes || []) pushItem(opt);
+    for (const b of exp.bullets || []) pushItem(b);
+    for (const sub of exp.subcargos || []) {
+      if (!isConfirmedItem(sub)) {
+        unconfirmedParts.push(JSON.stringify(sub));
+        continue;
+      }
+      confirmedParts.push(sub.titulo || "");
+      for (const opt of sub.titulo_opcoes || []) pushItem(opt);
+      for (const b of sub.bullets || []) pushItem(b);
+    }
+  }
+
+  for (const f of profile.formacao || []) pushItem(f);
+  for (const c of profile.cursos || []) pushItem(c);
+  for (const p of profile.projetos || []) pushItem(p);
+  for (const a of profile.atividades_extracurriculares || []) pushItem(a);
+  for (const comp of profile.competencias_comportamentais || []) pushItem(comp);
+
+  for (const g of profile.competencias_grupos || []) {
+    if (!isConfirmedItem(g)) {
+      unconfirmedParts.push(JSON.stringify(g));
+      continue;
+    }
+    for (const it of g.itens || []) pushItem(it);
+  }
+
+  // Suporta lista opcional explícita de atributos/requisitos em revisão
+  for (const req of profile.requisitos_em_revisao || []) {
+    unconfirmedParts.push(typeof req === "string" ? req : JSON.stringify(req));
+  }
+
+  return {
+    confirmedCorpus: normalizeText(confirmedParts.join(" ")),
+    unconfirmedCorpus: normalizeText(unconfirmedParts.join(" "))
+  };
 }
 
 /**
- * Pontua qualquer bloco modular (tags + texto) contra a vaga.
+ * Pontua relevância real contra a vaga separada da prioridade base do bloco.
  */
-function scoreBlock(block, normJobText, jobKeywordEntries) {
-  let score = (block.prioridade_base || 3) * 0.5;
+function scoreBlockDetailed(block, normJobText, jobKeywordEntries) {
+  const basePriority = (block.prioridade_base || 3) * 0.5;
+  let relevance = 0;
   const tags = block.tags || [];
   const normBlockText = normalizeText(block.texto || block.nome || block.descricao || "");
 
   for (const tag of tags) {
     if (textContainsTerm(normJobText, tag)) {
-      score += 3;
+      relevance += 3;
     }
   }
 
@@ -149,48 +266,60 @@ function scoreBlock(block, normJobText, jobKeywordEntries) {
     const aliases = [entry.canonical, ...(entry.aliases || [])];
     const hitInTags = tags.some((t) => aliases.some((a) => normalizeText(t).includes(normalizeText(a))));
     const hitInText = aliases.some((a) => textContainsTerm(normBlockText, a));
-    if (hitInTags) score += 2.5 * weight;
-    if (hitInText) score += 1.5 * weight;
+    if (hitInTags) relevance += 2.5 * weight;
+    if (hitInText) relevance += 1.5 * weight;
   }
 
-  return score;
+  return { relevance, total: relevance + basePriority };
 }
 
 function pickBestOption(options, normJobText, jobKeywordEntries) {
-  if (!Array.isArray(options) || options.length === 0) return null;
-  return [...options]
-    .map((opt) => ({ opt, score: scoreBlock(opt, normJobText, jobKeywordEntries) }))
-    .sort((a, b) => b.score - a.score)[0].opt;
+  const confirmed = (options || []).filter(isConfirmedItem);
+  if (confirmed.length === 0) return null;
+  return confirmed
+    .map((opt) => ({ opt, ...scoreBlockDetailed(opt, normJobText, jobKeywordEntries) }))
+    .sort((a, b) => b.total - a.total)[0].opt;
 }
 
-function pickTopN(items, n, normJobText, jobKeywordEntries) {
-  if (!Array.isArray(items) || items.length === 0) return [];
-  const ranked = [...items]
-    .map((item) => ({ item, score: scoreBlock(item, normJobText, jobKeywordEntries) }))
-    .sort((a, b) => b.score - a.score);
+/**
+ * Seleciona até `n` blocos confirmados evitando conteúdo irrelevante quando já existem blocos aderentes à vaga.
+ */
+function pickTopN(items, n, normJobText, jobKeywordEntries, { minKeep = 1 } = {}) {
+  const confirmed = (items || []).filter(isConfirmedItem);
+  if (confirmed.length === 0) return [];
 
+  const ranked = confirmed
+    .map((item) => ({ item, ...scoreBlockDetailed(item, normJobText, jobKeywordEntries) }))
+    .sort((a, b) => b.relevance - a.relevance || b.total - a.total);
+
+  const hasRelevantCandidates = jobKeywordEntries.length > 0 && ranked.some((r) => r.relevance > 0);
   const chosen = [];
   const usedGroups = new Set();
 
-  for (const { item } of ranked) {
+  for (const entry of ranked) {
     if (chosen.length >= n) break;
-    if (item.grupo && usedGroups.has(item.grupo)) continue;
-    chosen.push(item);
-    if (item.grupo) usedGroups.add(item.grupo);
+    if (entry.item.grupo && usedGroups.has(entry.item.grupo)) continue;
+
+    // Se já atendemos o mínimo e existem blocos realmente relevantes, evita inflar com blocos de relevância zero
+    if (hasRelevantCandidates && entry.relevance === 0 && chosen.length >= minKeep) {
+      continue;
+    }
+
+    chosen.push(entry.item);
+    if (entry.item.grupo) usedGroups.add(entry.item.grupo);
   }
   return chosen;
 }
 
 /**
- * Indicador 1: Compatibilidade Profissional (0–100).
- * Avalia aderência de competências, área, experiências OU (para Primeiro Emprego)
- * formação, cursos, projetos e atividades extracurriculares sem penalizar falta de experiência formal.
+ * Indicador 1: Compatibilidade Profissional (0–100 ou null quando sem base suficiente).
  */
 function computeProfessionalCompatibility({
   journeyType,
   profile,
   jobKeywordEntries,
-  profileCorpus,
+  confirmedCorpus,
+  unconfirmedCorpus,
   jobTitle
 }) {
   const domainEntries = jobKeywordEntries.filter((e) => !REQUIREMENT_CANONICALS.has(e.canonical));
@@ -198,6 +327,7 @@ function computeProfessionalCompatibility({
 
   const positiveFactors = [];
   const gaps = [];
+  const unconfirmedItems = [];
   let totalWeight = 0;
   let matchedWeight = 0;
 
@@ -205,34 +335,42 @@ function computeProfessionalCompatibility({
     const w = entry.weight || 1.0;
     totalWeight += w;
     const aliases = [entry.canonical, ...(entry.aliases || [])];
-    if (aliases.some((a) => textContainsTerm(profileCorpus, a))) {
+    if (aliases.some((a) => textContainsTerm(confirmedCorpus, a))) {
       matchedWeight += w;
       positiveFactors.push(`Competência confirmada no perfil: ${entry.canonical}`);
+    } else if (aliases.some((a) => textContainsTerm(unconfirmedCorpus, a))) {
+      unconfirmedItems.push(entry.canonical);
+      gaps.push(`Competência citada no perfil, mas ainda não confirmada pelo candidato: ${entry.canonical}`);
     } else {
       gaps.push(`Competência citada na vaga e ausente no perfil: ${entry.canonical}`);
     }
   }
 
   let score;
+  let status = "evaluated";
   if (totalWeight > 0) {
     score = Math.round((matchedWeight / totalWeight) * 100);
   } else {
-    // Sem termos da taxonomia na descrição: verifica alinhamento por cargos-alvo declarados
     const targetRoles = (profile.objetivos_alvo || []).flatMap((o) => [o.nome, ...(o.cargos_equivalentes || [])]);
     const normTitle = normalizeText(jobTitle);
     const roleHit = targetRoles.some((r) => r && (normTitle.includes(normalizeText(r)) || normalizeText(r).includes(normTitle)));
-    score = roleHit ? 80 : 60;
-    if (roleHit) positiveFactors.push("Título da vaga alinhado aos objetivos profissionais informados");
-    else gaps.push("Descrição curta ou sem termos mapeados na taxonomia atual; revise manualmente a aderência");
+    if (roleHit) {
+      score = 70;
+      status = "limited_data";
+      positiveFactors.push("Título da vaga alinhado aos objetivos profissionais informados (descrição sem termos técnicos suficientes)");
+    } else {
+      score = null;
+      status = "insufficient_data";
+      gaps.push("Descrição sem termos mapeados na taxonomia atual; cobertura insuficiente para pontuar compatibilidade profissional");
+    }
   }
 
-  // Primeiro Emprego: valoriza cursos, projetos e atividades sem penalizar ausência de vínculo formal
   if (journeyType === "first_job") {
     const hasLearningEvidence =
-      (profile.formacao || []).length > 0 ||
-      (profile.cursos || []).length > 0 ||
-      (profile.projetos || []).length > 0 ||
-      (profile.atividades_extracurriculares || []).length > 0;
+      (profile.formacao || []).filter(isConfirmedItem).length > 0 ||
+      (profile.cursos || []).filter(isConfirmedItem).length > 0 ||
+      (profile.projetos || []).filter(isConfirmedItem).length > 0 ||
+      (profile.atividades_extracurriculares || []).filter(isConfirmedItem).length > 0;
     if (hasLearningEvidence) {
       positiveFactors.push("Jornada Primeiro Emprego avaliada por formação, cursos, projetos e atividades (sem penalização por ausência de experiência formal)");
     }
@@ -241,113 +379,138 @@ function computeProfessionalCompatibility({
   const criteria = journeyType === "first_job"
     ? [
         "Interseção ponderada entre competências da vaga e formação, cursos, projetos, atividades e competências confirmadas",
-        "Ausência de experiência profissional formal não gera penalização automática nesta jornada"
+        "Ausência de experiência profissional formal não gera penalização automática nesta jornada",
+        "Informações marcadas como não confirmadas não entram como atendidas até revisão do candidato"
       ]
     : [
-        "Interseção ponderada entre competências/atividades da vaga e blocos reais do Perfil Mestre",
-        "Pesos definidos na taxonomia profissional versionada"
+        "Interseção ponderada entre competências/atividades da vaga e blocos confirmados do Perfil Mestre",
+        "Pesos definidos na taxonomia profissional versionada",
+        "Informações marcadas como não confirmadas não entram como atendidas até revisão do candidato"
       ];
 
   return {
     name: "Compatibilidade Profissional",
-    score: Math.max(0, Math.min(100, score)),
+    score: score === null ? null : Math.max(0, Math.min(100, score)),
+    status,
     version: SCORING_VERSION,
     criteria,
     positiveFactors,
-    gaps
+    gaps,
+    unconfirmedItems
   };
 }
 
 /**
- * Indicador 2: Compatibilidade com Requisitos da Vaga (0–100).
- * Verifica requisitos objetivos (formação, idiomas, CNH, sistemas/ferramentas, modalidade, região, exclusões).
+ * Indicador 2: Compatibilidade com Requisitos da Vaga (0–100 ou null quando não há requisitos avaliáveis).
+ * Distingue explicitamente: atendidos (`met`), não confirmados (`unconfirmed`),
+ * não encontrados (`notFound`) e não avaliáveis (`notEvaluable`).
  */
 function computeRequirementsCompatibility({
   profile,
   jobKeywordEntries,
-  profileCorpus,
+  confirmedCorpus,
+  unconfirmedCorpus,
   jobMeta = {},
-  excludedHits = []
+  exclusionMatches = []
 }) {
   const reqEntries = jobKeywordEntries.filter((e) => REQUIREMENT_CANONICALS.has(e.canonical));
-  const positiveFactors = [];
-  const gaps = [];
-
-  let totalChecks = 0;
-  let passedChecks = 0;
+  const met = [];
+  const unconfirmed = [];
+  const notFound = [];
+  const notEvaluable = [];
 
   for (const entry of reqEntries) {
-    totalChecks += 1;
     const aliases = [entry.canonical, ...(entry.aliases || [])];
-    if (aliases.some((a) => textContainsTerm(profileCorpus, a))) {
-      passedChecks += 1;
-      positiveFactors.push(`Requisito atendido no perfil: ${entry.canonical}`);
+    if (aliases.some((a) => textContainsTerm(confirmedCorpus, a))) {
+      met.push(`Requisito atendido: ${entry.canonical}`);
+    } else if (aliases.some((a) => textContainsTerm(unconfirmedCorpus, a))) {
+      unconfirmed.push(`Requisito mencionado no perfil, mas ainda não confirmado: ${entry.canonical}`);
     } else {
-      gaps.push(`Requisito não encontrado ou não confirmado no perfil: ${entry.canonical}`);
+      notFound.push(`Requisito não encontrado no perfil: ${entry.canonical}`);
     }
   }
 
-  // Checagem de modalidade de trabalho quando informada na vaga e no perfil
   const acceptedModels = (profile.objetivos_alvo || []).flatMap((o) => o.modelos_aceitos || []).map(normalizeText);
-  if (jobMeta.model && acceptedModels.length > 0) {
-    totalChecks += 1;
-    if (acceptedModels.includes(normalizeText(jobMeta.model))) {
-      passedChecks += 1;
-      positiveFactors.push(`Modalidade compatível (${jobMeta.model})`);
+  if (jobMeta.model) {
+    if (acceptedModels.length > 0) {
+      if (acceptedModels.includes(normalizeText(jobMeta.model))) {
+        met.push(`Modalidade compatível (${jobMeta.model})`);
+      } else {
+        notFound.push(`Modalidade da vaga (${jobMeta.model}) fora das preferências cadastradas`);
+      }
     } else {
-      gaps.push(`Modalidade da vaga (${jobMeta.model}) fora das preferências cadastradas`);
+      notEvaluable.push(`Modalidade (${jobMeta.model}) não avaliável — preferências de modalidade não cadastradas no perfil`);
     }
-  }
-
-  // Checagem de região quando informada na vaga e no perfil
-  const acceptedRegions = (profile.objetivos_alvo || []).flatMap((o) => o.regioes_aceitas || []).map(normalizeText);
-  if (jobMeta.location && acceptedRegions.length > 0) {
-    const normLoc = normalizeText(jobMeta.location);
-    const isRemoteJob = normalizeText(jobMeta.model || "").includes("remoto") || normLoc.includes("remoto");
-    totalChecks += 1;
-    if (
-      (isRemoteJob && acceptedRegions.includes("remoto")) ||
-      acceptedRegions.some((r) => r && normLoc.includes(r))
-    ) {
-      passedChecks += 1;
-      positiveFactors.push(`Localização compatível (${jobMeta.location})`);
-    } else {
-      gaps.push(`Localização da vaga (${jobMeta.location}) fora das regiões cadastradas`);
-    }
-  }
-
-  if (excludedHits.length > 0) {
-    totalChecks += 1;
-    gaps.push(`Vaga bloqueada por filtro de exclusão do candidato: ${excludedHits.join(", ")}`);
-  }
-
-  let score;
-  if (totalChecks > 0) {
-    score = Math.round((passedChecks / totalChecks) * 100);
   } else {
-    score = 100;
-    positiveFactors.push("Nenhum requisito formal eliminatório adicional detectado no texto da vaga");
+    notEvaluable.push("Modalidade de trabalho não informada nos metadados da vaga");
+  }
+
+  const acceptedRegions = (profile.objetivos_alvo || []).flatMap((o) => o.regioes_aceitas || []).map(normalizeText);
+  if (jobMeta.location) {
+    if (acceptedRegions.length > 0) {
+      const normLoc = normalizeText(jobMeta.location);
+      const isRemoteJob = normalizeText(jobMeta.model || "").includes("remoto") || normLoc.includes("remoto");
+      if (
+        (isRemoteJob && acceptedRegions.includes("remoto")) ||
+        acceptedRegions.some((r) => r && normLoc.includes(r))
+      ) {
+        met.push(`Localização compatível (${jobMeta.location})`);
+      } else {
+        notFound.push(`Localização da vaga (${jobMeta.location}) fora das regiões cadastradas`);
+      }
+    } else {
+      notEvaluable.push(`Localização (${jobMeta.location}) não avaliável — regiões aceitas não cadastradas no perfil`);
+    }
+  } else {
+    notEvaluable.push("Localização não informada nos metadados da vaga");
+  }
+
+  for (const ex of exclusionMatches) {
+    notFound.push(`Exclusão do candidato encontrada (${ex.foundIn}): ${ex.term}`);
+  }
+
+  const totalEvaluable = met.length + unconfirmed.length + notFound.length;
+  let score = null;
+  let status = "insufficient_data";
+
+  if (totalEvaluable > 0) {
+    score = Math.round((met.length / totalEvaluable) * 100);
+    status = "evaluated";
+  } else {
+    notEvaluable.push("Nenhum requisito objetivo identificável foi detectado na vaga para atribuição de nota");
+  }
+
+  const gaps = [...unconfirmed, ...notFound];
+  if (status === "insufficient_data") {
+    gaps.push("Dados insuficientes na vaga para avaliar requisitos objetivos (pontuação não atribuída)");
   }
 
   return {
     name: "Compatibilidade com Requisitos da Vaga",
-    score: Math.max(0, Math.min(100, score)),
+    score: score === null ? null : Math.max(0, Math.min(100, score)),
+    status,
     version: SCORING_VERSION,
     criteria: [
-      "Verificação objetiva de formação, idiomas, habilitação/mobilidade e sistemas/ferramentas mencionados",
-      "Conferência de modalidade de trabalho, localização e filtros de exclusão definidos pelo candidato"
+      "Separação explícita entre requisitos atendidos, não confirmados, não encontrados e não avaliáveis",
+      "Pontuação só é atribuída quando há ao menos um requisito objetivo avaliável (nunca atribui 100 por ausência de dados)",
+      "Conferência de exclusões tanto no título quanto na descrição da vaga"
     ],
-    positiveFactors,
+    breakdown: {
+      met,
+      unconfirmed,
+      notFound,
+      notEvaluable
+    },
+    positiveFactors: met,
     gaps
   };
 }
 
 /**
  * Indicador 3: Qualidade Documental (0–100).
- * Avalia estrutura, completude e legibilidade do documento gerado — adaptado à jornada do candidato
- * sem exigir experiência formal ou métricas fictícias de iniciantes.
+ * 100% INDEPENDENTE DA VAGA ANALISADA — avalia apenas a completude, clareza e estrutura do currículo gerado.
  */
-function computeDocumentQuality({ journeyType, cvData, matchedKeywords, totalJobKeywords }) {
+export function computeDocumentQuality({ journeyType, cvData }) {
   let score = 0;
   const positiveFactors = [];
   const gaps = [];
@@ -364,7 +527,10 @@ function computeDocumentQuality({ journeyType, cvData, matchedKeywords, totalJob
   }
 
   // 2. Objetivo ou Resumo Profissional claro (20 pts)
-  const hasSummaryOrObjective = Boolean((cvData.resumo && cvData.resumo.trim().length >= 30) || (cvData.objetivo && cvData.objetivo.trim().length >= 25));
+  const hasSummaryOrObjective = Boolean(
+    (cvData.resumo && cvData.resumo.trim().length >= 30) ||
+    (cvData.objetivo && cvData.objetivo.trim().length >= 25)
+  );
   if (hasSummaryOrObjective) {
     score += 20;
     positiveFactors.push(journeyType === "first_job" ? "Objetivo profissional claro e direto" : "Resumo profissional estruturado");
@@ -380,7 +546,7 @@ function computeDocumentQuality({ journeyType, cvData, matchedKeywords, totalJob
     gaps.push("Inclua sua escolaridade ou formação acadêmica");
   }
 
-  // 4. Evidência de prática adaptada à jornada (25 pts)
+  // 4. Evidência prática adaptada à jornada (25 pts)
   const hasExperiences = (cvData.experiencias || []).length > 0;
   const hasFirstJobEvidence =
     (cvData.cursos || []).length > 0 ||
@@ -392,43 +558,79 @@ function computeDocumentQuality({ journeyType, cvData, matchedKeywords, totalJob
       score += 25;
       positiveFactors.push("Documento valoriza cursos, projetos ou atividades extracurriculares confirmadas");
     } else {
-      score += 10;
-      gaps.push("Adicione cursos, projetos escolares ou atividades voluntárias que você realmente realizou");
+      score += 15;
+      positiveFactors.push("Estrutura de Primeiro Emprego válida sem experiência formal");
+      gaps.push("Opcional: adicione cursos, projetos escolares ou atividades voluntárias reais que você tenha participado");
     }
   } else if (hasExperiences) {
     score += 25;
     positiveFactors.push("Experiências profissionais organizadas cronologicamente em tópicos objetivos");
   } else {
-    gaps.push("Nenhuma experiência profissional cadastrada para a jornada selecionada");
+    gaps.push("Nenhuma experiência profissional cadastrada no Perfil Mestre; cadastre suas experiências ou indique se busca o Primeiro Emprego");
   }
 
-  // 5. Competências organizadas + aderência textual ao anúncio (15 pts)
+  // 5. Competências confirmadas e clareza estrutural (15 pts — totalmente independente da vaga)
   const totalSkills = (cvData.competencias_grupos || []).reduce((acc, g) => acc + (g.itens || []).length, 0);
-  if (totalSkills > 0) {
+  if (totalSkills >= 3) {
+    score += 15;
+    positiveFactors.push("Seção de competências confirmadas bem estruturada em coluna única selecionável");
+  } else if (totalSkills > 0) {
     score += 10;
-    positiveFactors.push("Seção de competências estruturada em texto selecionável (coluna única)");
+    positiveFactors.push("Competências confirmadas presentes no documento");
+    gaps.push("Considere listar ao menos 3 competências reais (técnicas ou comportamentais) para enriquecer o documento");
   } else {
     gaps.push("Liste suas competências técnicas ou comportamentais confirmadas");
-  }
-
-  if (totalJobKeywords === 0 || matchedKeywords.length > 0) {
-    score += 5;
-    positiveFactors.push("Vocabulário alinhado aos termos relevantes da oportunidade");
-  } else {
-    gaps.push("Revise se existem competências reais suas que também aparecem na descrição da vaga");
   }
 
   return {
     name: "Qualidade Documental",
     score: Math.max(0, Math.min(100, score)),
+    status: "evaluated",
     version: SCORING_VERSION,
     criteria: [
-      "Presença de dados de contato, objetivo/resumo, formação e competências",
-      "Adequação das seções à jornada do candidato (sem exigir experiência formal ou métricas fictícias de iniciantes)",
-      "Estrutura em coluna única e texto selecionável compatível com extração textual"
+      "Avaliação estritamente independente da vaga analisada (mesmo currículo gera a mesma nota documental)",
+      "Presença de contato, objetivo/resumo, formação, competências confirmadas e seções adequadas à jornada",
+      "Estrutura em coluna única e texto selecionável, sem exigir experiência formal ou métricas fictícias de iniciantes"
     ],
     positiveFactors,
     gaps
+  };
+}
+
+/**
+ * Calcula cobertura e suficiência da análise sobre a descrição da vaga.
+ */
+function computeAnalysisCoverage({ jobTitle, jobDescription, jobKeywordEntries, indicators }) {
+  const descLen = String(jobDescription || "").trim().length;
+  const domainTermsCount = jobKeywordEntries.filter((e) => !REQUIREMENT_CANONICALS.has(e.canonical)).length;
+  const requirementTermsCount = jobKeywordEntries.filter((e) => REQUIREMENT_CANONICALS.has(e.canonical)).length;
+  const extractedTermsCount = jobKeywordEntries.length;
+
+  let sufficiency = "insufficient";
+  if (extractedTermsCount >= 6) sufficiency = "high";
+  else if (extractedTermsCount >= 3) sufficiency = "medium";
+  else if (extractedTermsCount >= 1) sufficiency = "low";
+
+  const evaluableIndicators = Object.entries(indicators)
+    .filter(([, ind]) => ind.status === "evaluated")
+    .map(([key]) => key);
+
+  const notes = [];
+  if (descLen < 60) notes.push("Descrição da vaga muito curta; os resultados de compatibilidade têm cobertura limitada.");
+  if (extractedTermsCount === 0) notes.push("Nenhum termo da taxonomia atual foi detectado no anúncio.");
+  if (indicators.requirementsCompatibility.status === "insufficient_data") {
+    notes.push("Requisitos objetivos não puderam ser pontuados por falta de dados suficientes na vaga.");
+  }
+
+  return {
+    jobTitleLength: String(jobTitle || "").trim().length,
+    jobDescriptionLength: descLen,
+    extractedTermsCount,
+    domainTermsCount,
+    requirementTermsCount,
+    sufficiency,
+    evaluableIndicators,
+    notes
   };
 }
 
@@ -449,13 +651,15 @@ export function matchAndBuildProfile(profile, jobTitle, jobDescription, taxonomy
   }
 
   const journeyType = resolveJourneyType(profile);
-  const excludedHits = checkExclusions(profile, jobTitle, jobDescription);
+  const exclusionMatches = checkExclusionsDetailed(profile, jobTitle, jobDescription);
+  const excludedHits = exclusionMatches.map((m) => m.term);
   const normJobText = normalizeText(`${jobTitle} ${jobDescription}`);
   const jobKeywordEntries = extractJobKeywords(jobTitle, jobDescription, taxonomy);
-  const profileCorpus = buildConfirmedProfileCorpus(profile);
+  const { confirmedCorpus, unconfirmedCorpus } = buildProfileCorpora(profile);
 
   const matchedKeywords = [];
   const missingKeywords = [];
+  const unconfirmedKeywords = [];
   let totalWeight = 0;
   let matchedWeight = 0;
 
@@ -463,9 +667,12 @@ export function matchAndBuildProfile(profile, jobTitle, jobDescription, taxonomy
     const w = entry.weight || 1.0;
     totalWeight += w;
     const aliases = [entry.canonical, ...(entry.aliases || [])];
-    if (aliases.some((a) => textContainsTerm(profileCorpus, a))) {
+    if (aliases.some((a) => textContainsTerm(confirmedCorpus, a))) {
       matchedKeywords.push(entry.canonical);
       matchedWeight += w;
+    } else if (aliases.some((a) => textContainsTerm(unconfirmedCorpus, a))) {
+      unconfirmedKeywords.push(entry.canonical);
+      missingKeywords.push(entry.canonical);
     } else {
       missingKeywords.push(entry.canonical);
     }
@@ -479,47 +686,62 @@ export function matchAndBuildProfile(profile, jobTitle, jobDescription, taxonomy
     profile.objetivos_alvo?.[0]?.nome ||
     "";
 
-  const selectedExperiences = (profile.experiencias || []).map((exp) => {
-    if (exp.subcargos) {
+  const selectedExperiences = (profile.experiencias || [])
+    .filter(isConfirmedItem)
+    .map((exp) => {
+      if (exp.subcargos) {
+        return {
+          periodo: exp.periodo,
+          empresa: exp.empresa,
+          titulo_grupo: exp.titulo_grupo,
+          subcargos: exp.subcargos
+            .filter(isConfirmedItem)
+            .map((sub) => {
+              const pickedTitle = sub.titulo_opcoes
+                ? pickBestOption(sub.titulo_opcoes, normJobText, jobKeywordEntries)
+                : null;
+              const titulo = pickedTitle ? pickedTitle.texto : (sub.titulo || "");
+              const bullets = pickTopN(sub.bullets || [], sub.max_bullets || 2, normJobText, jobKeywordEntries, { minKeep: 1 });
+              return { titulo, bullets };
+            })
+        };
+      }
+
+      const pickedTitle = exp.titulo_principal_opcoes
+        ? pickBestOption(exp.titulo_principal_opcoes, normJobText, jobKeywordEntries)
+        : null;
+      const titulo = pickedTitle ? pickedTitle.texto : (exp.titulo || "");
+      const bullets = pickTopN(exp.bullets || [], exp.max_bullets || 2, normJobText, jobKeywordEntries, { minKeep: 1 });
       return {
         periodo: exp.periodo,
         empresa: exp.empresa,
-        titulo_grupo: exp.titulo_grupo,
-        subcargos: exp.subcargos.map((sub) => {
-          const pickedTitle = sub.titulo_opcoes
-            ? pickBestOption(sub.titulo_opcoes, normJobText, jobKeywordEntries)
-            : null;
-          const titulo = pickedTitle ? pickedTitle.texto : (sub.titulo || "");
-          const bullets = pickTopN(sub.bullets || [], sub.max_bullets || 2, normJobText, jobKeywordEntries);
-          return { titulo, bullets };
-        })
+        titulo,
+        bullets
       };
-    }
+    });
 
-    const pickedTitle = exp.titulo_principal_opcoes
-      ? pickBestOption(exp.titulo_principal_opcoes, normJobText, jobKeywordEntries)
-      : null;
-    const titulo = pickedTitle ? pickedTitle.texto : (exp.titulo || "");
-    const bullets = pickTopN(exp.bullets || [], exp.max_bullets || 2, normJobText, jobKeywordEntries);
-    return {
-      periodo: exp.periodo,
-      empresa: exp.empresa,
-      titulo,
-      bullets
-    };
-  });
+  const orderedCompetencies = (profile.competencias_grupos || [])
+    .filter(isConfirmedItem)
+    .map((grupo) => {
+      const confirmedItems = (grupo.itens || []).filter(isConfirmedItem);
+      const ranked = confirmedItems
+        .map((item) => ({ item, ...scoreBlockDetailed(item, normJobText, jobKeywordEntries) }))
+        .sort((a, b) => b.relevance - a.relevance || b.total - a.total);
 
-  const orderedCompetencies = (profile.competencias_grupos || []).map((grupo) => ({
-    label: grupo.label,
-    itens: [...(grupo.itens || [])]
-      .map((item) => ({ item, score: scoreBlock(item, normJobText, jobKeywordEntries) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6)
-      .map((x) => x.item.nome)
-  }));
+      const hasRelevant = jobKeywordEntries.length > 0 && ranked.some((r) => r.relevance > 0);
+      const filtered = hasRelevant
+        ? ranked.filter((r, idx) => r.relevance > 0 || idx < 2).slice(0, 6)
+        : ranked.slice(0, 6);
 
-  const orderedProjects = pickTopN(profile.projetos || [], 4, normJobText, jobKeywordEntries);
-  const orderedExtracurriculars = pickTopN(profile.atividades_extracurriculares || [], 4, normJobText, jobKeywordEntries);
+      return {
+        label: grupo.label,
+        itens: filtered.map((x) => x.item.nome)
+      };
+    })
+    .filter((g) => g.itens.length > 0);
+
+  const orderedProjects = pickTopN(profile.projetos || [], 4, normJobText, jobKeywordEntries, { minKeep: 1 });
+  const orderedExtracurriculars = pickTopN(profile.atividades_extracurriculares || [], 4, normJobText, jobKeywordEntries, { minKeep: 1 });
 
   const cvData = {
     journey_type: journeyType,
@@ -528,8 +750,8 @@ export function matchAndBuildProfile(profile, jobTitle, jobDescription, taxonomy
     objetivo: profile.objetivo || "",
     resumo: selectedSummaryObj ? selectedSummaryObj.texto : "",
     experiencias: selectedExperiences,
-    formacao: profile.formacao || [],
-    cursos: profile.cursos || [],
+    formacao: (profile.formacao || []).filter(isConfirmedItem),
+    cursos: (profile.cursos || []).filter(isConfirmedItem),
     projetos: orderedProjects,
     atividades_extracurriculares: orderedExtracurriculars,
     competencias_grupos: orderedCompetencies
@@ -539,29 +761,42 @@ export function matchAndBuildProfile(profile, jobTitle, jobDescription, taxonomy
     journeyType,
     profile,
     jobKeywordEntries,
-    profileCorpus,
+    confirmedCorpus,
+    unconfirmedCorpus,
     jobTitle
   });
 
   const requirementsCompatibility = computeRequirementsCompatibility({
     profile,
     jobKeywordEntries,
-    profileCorpus,
+    confirmedCorpus,
+    unconfirmedCorpus,
     jobMeta,
-    excludedHits
+    exclusionMatches
   });
 
   const documentQuality = computeDocumentQuality({
     journeyType,
-    cvData,
-    matchedKeywords,
-    totalJobKeywords: jobKeywordEntries.length
+    cvData
   });
 
-  // Mantém alias retrocompatível atsScore baseado no match ponderado global
+  const indicators = {
+    professionalCompatibility,
+    requirementsCompatibility,
+    documentQuality
+  };
+
+  const analysisCoverage = computeAnalysisCoverage({
+    jobTitle,
+    jobDescription,
+    jobKeywordEntries,
+    indicators
+  });
+
+  // Mantém alias retrocompatível atsScore para CLI / Sheets / Coletores
   const legacyWeightedScore = totalWeight > 0
     ? Math.round((matchedWeight / totalWeight) * 100)
-    : professionalCompatibility.score;
+    : (professionalCompatibility.score ?? 0);
 
   return {
     scoringVersion: SCORING_VERSION,
@@ -570,18 +805,15 @@ export function matchAndBuildProfile(profile, jobTitle, jobDescription, taxonomy
     taxonomyNiche: taxonomy.nicheId,
     taxonomyVersion: taxonomy.version,
     excludedHits,
+    exclusionMatches,
     disqualified: excludedHits.length > 0,
-    // 3 Indicadores Independentes (Spec v1.0 §4.4)
-    indicators: {
-      professionalCompatibility,
-      requirementsCompatibility,
-      documentQuality
-    },
-    // Campos retrocompatíveis preservados para CLI / Sheets / Coletores
+    analysisCoverage,
+    indicators,
     atsScore: legacyWeightedScore,
     totalJobKeywords: jobKeywordEntries.length,
     matchedKeywords,
     missingKeywords,
+    unconfirmedKeywords,
     cvData
   };
 }

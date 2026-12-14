@@ -85,10 +85,12 @@ function processSingleJob(profile, taxonomy, job, options) {
       company,
       role,
       url,
+      analysisCoverage: result.analysisCoverage,
       indicators: result.indicators,
       atsScore: result.atsScore,
       matchedKeywords: result.matchedKeywords,
       missingKeywords: result.missingKeywords,
+      unconfirmedKeywords: result.unconfirmedKeywords,
       selectedHeadline: result.cvData.headline,
       htmlPath,
       pdfPath
@@ -206,11 +208,12 @@ for (const job of jobs) {
   processed.push(res);
 
   const ind = res.indicators;
+  const fmtScore = (s) => (s === null || s === undefined ? "N/A" : `${s}%`);
   const badge = res.disqualified
     ? `[DESCARTADA - filtro: ${res.excludedHits.join(", ")}]`
     : res.qualified
-      ? `[CV GERADO - Prof ${ind.professionalCompatibility.score}% | Req ${ind.requirementsCompatibility.score}% | Doc ${ind.documentQuality.score}%]`
-      : `[ABAIXO DO CORTE - Prof ${ind.professionalCompatibility.score}%]`;
+      ? `[CV GERADO - Prof ${fmtScore(ind.professionalCompatibility.score)} | Req ${fmtScore(ind.requirementsCompatibility.score)} | Doc ${fmtScore(ind.documentQuality.score)}]`
+      : `[ABAIXO DO CORTE - Prof ${fmtScore(ind.professionalCompatibility.score)}]`;
 
   console.log(`${badge} ${res.jobId} | ${res.platform} | ${res.company} — ${res.role}`);
   if (res.qualified) {

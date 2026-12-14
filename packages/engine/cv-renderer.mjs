@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 
-export const RENDERER_VERSION = "2.0.0";
+export const RENDERER_VERSION = "2.1.0";
 export const AVAILABLE_TEMPLATES = [
   "executivo",
   "moderno",
@@ -16,13 +17,48 @@ function esc(str = "") {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Valida a estrutura mínima de `cvData` sem exigir campos incompatíveis com Primeiro Emprego
+ * (ex.: `experiencias` pode ser vazio ou omitido).
+ */
+export function validateCvData(cvData) {
+  if (!cvData || typeof cvData !== "object" || Array.isArray(cvData)) {
+    throw new TypeError("cvData deve ser um objeto válido.");
+  }
+  if (!cvData.dados_pessoais || typeof cvData.dados_pessoais !== "object" || Array.isArray(cvData.dados_pessoais)) {
+    throw new TypeError("cvData.dados_pessoais deve ser um objeto válido.");
+  }
+  if (typeof cvData.dados_pessoais.nome_completo !== "string" || !cvData.dados_pessoais.nome_completo.trim()) {
+    throw new TypeError("cvData.dados_pessoais.nome_completo é obrigatório e deve ser texto não vazio.");
+  }
+
+  const optionalArrays = [
+    "experiencias",
+    "formacao",
+    "cursos",
+    "projetos",
+    "atividades_extracurriculares",
+    "competencias_grupos"
+  ];
+  for (const field of optionalArrays) {
+    if (cvData[field] !== undefined && !Array.isArray(cvData[field])) {
+      throw new TypeError(`cvData.${field} deve ser um array quando fornecido.`);
+    }
+  }
 }
 
 function getTemplateCss(templateId) {
   const baseReset = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #ffffff; color: #1f2937; }
+    section { break-inside: auto; page-break-inside: auto; }
+    .section-title { break-after: avoid; page-break-after: avoid; }
+    .item-block, .subrole { break-inside: avoid; page-break-inside: avoid; }
+    p, li { orphans: 2; widows: 2; }
     ul { padding-left: 16px; margin-bottom: 2px; }
     li { margin-bottom: 2.5px; }
     .comp-line { margin-bottom: 3.5px; text-align: left; }
@@ -253,6 +289,8 @@ function renderCompetenciesSection(cvData, templateId) {
  * Renderiza HTML ATS-Friendly de coluna única em qualquer um dos 5 moldes oficiais.
  */
 export function renderCvHtml(cvData, options = {}) {
+  validateCvData(cvData);
+
   const defaultTpl =
     cvData.journey_type === "first_job" && (!cvData.experiencias || cvData.experiencias.length === 0)
       ? "primeiro-emprego"
@@ -263,7 +301,7 @@ export function renderCvHtml(cvData, options = {}) {
     throw new Error(`Molde inválido "${templateId}". Moldes disponíveis: ${AVAILABLE_TEMPLATES.join(", ")}`);
   }
 
-  const dp = cvData.dados_pessoais || {};
+  const dp = cvData.dados_pessoais;
   const contactParts = [dp.cidade_uf, dp.telefone, dp.email, dp.linkedin_url].filter(Boolean);
   const metaParts = [];
   if (dp.idiomas_resumo) metaParts.push(`<strong>Idiomas:</strong> ${esc(dp.idiomas_resumo)}`);
@@ -304,12 +342,12 @@ export function renderCvHtml(cvData, options = {}) {
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <title>CV — ${esc(dp.nome_completo || "Candidato")}</title>
+  <title>CV — ${esc(dp.nome_completo)}</title>
   <style>${getTemplateCss(templateId)}</style>
 </head>
 <body data-template="${esc(templateId)}" data-renderer-version="${RENDERER_VERSION}">
   <header class="header">
-    <h1 class="name">${esc(dp.nome_completo || "")}</h1>
+    <h1 class="name">${esc(dp.nome_completo)}</h1>
     ${cvData.headline ? `<div class="headline">${esc(cvData.headline)}</div>` : ""}
     ${contactParts.length ? `<div class="contact">${contactParts.map(esc).join(" • ")}</div>` : ""}
     ${metaParts.length ? `<div class="meta">${metaParts.join(" &nbsp;|&nbsp; ")}</div>` : ""}
@@ -335,23 +373,31 @@ function findBrowserExecutable() {
 
 /**
  * Converte HTML local em PDF selecionável usando Edge/Chrome headless (0 tokens, 0 dependências npm).
+ *
+ * NOTA ARQUITETURAL (Spec v1.0 §6.1 / §14):
+ * Esta função permanece síncrona (`execFileSync`) para manter 100% de retrocompatibilidade com a CLI atual.
+ * Na Fase 2 (API `/api/v1/`), a geração de PDF deverá usar uma implementação assíncrona não bloqueante
+ * (ex.: `execFile` assíncrono em worker de `processing_jobs`) para não bloquear o event loop do servidor.
  */
-export function renderPdfFromHtml(htmlPath, pdfPath) {
+export function renderPdfFromHtml(htmlPath, pdfPath, options = {}) {
   const browser = findBrowserExecutable();
   if (!browser) {
     return { ok: false, reason: "Nenhum Chrome/Edge encontrado para gerar PDF automaticamente." };
   }
   const absHtml = path.resolve(htmlPath);
   const absPdf = path.resolve(pdfPath);
-  const fileUrl = "file:///" + absHtml.replace(/\\/g, "/");
+  const fileUrl = pathToFileURL(absHtml).href;
 
   execFileSync(browser, [
     "--headless=new",
     "--disable-gpu",
+    "--no-first-run",
+    "--disable-extensions",
+    "--disable-background-networking",
     "--no-pdf-header-footer",
     `--print-to-pdf=${absPdf}`,
     fileUrl
-  ], { stdio: "pipe", timeout: 20000 });
+  ], { stdio: "pipe", timeout: options.timeoutMs ?? 45000 });
 
   return { ok: fs.existsSync(absPdf), browser, pdfPath: absPdf };
 }
