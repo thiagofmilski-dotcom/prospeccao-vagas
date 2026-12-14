@@ -64,6 +64,6 @@ Os arquivos são gerados em `output/cvs_gerados/`.
 
 - [x] **Fase 0:** Fundação, Planilha Mestre no Google Sheets, Git + GitHub e documentação completa.
 - [x] **Fase 1 (100% Concluída):** Motor Zero-Token (`ats-matcher`, `cv-renderer`, `sheets-sync`, `cli`), taxonomias externas por nicho, modo lote (`batch`) com filtro de exclusões e sync deduplicado com Google Sheets.
-- [ ] **Fase 2:** Coletores de vagas (**LinkedIn, Indeed, Gupy, InfoJobs**) + Auditoria automática de LinkedIn.
-- [ ] **Fase 3:** Extensão Chrome/Edge (Score ATS na tela + preenchimento automático em 1 clique).
+- [x] **Fase 2 (100% Concluída):** Coletores de vagas reais (**Gupy, LinkedIn, InfoJobs** + adapter **Indeed** para Extensão) + Auditoria automática de LinkedIn + geração de CVs em lote + sync direto no Google Sheets.
+- [ ] **Fase 3:** Extensão Chrome/Edge (Score ATS na tela + preenchimento automático em 1 clique — incluindo Indeed).
 - [ ] **Fase 4:** Painel Web SaaS + Supabase (B2C + B2B) + monetização recorrente.

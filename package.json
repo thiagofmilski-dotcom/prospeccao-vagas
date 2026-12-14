@@ -1,6 +1,6 @@
 {
   "name": "prospeccao-vagas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Plataforma Web SaaS + Extensão de Prospecção de Vagas (Motor Zero-Token B2C/B2B)",
@@ -8,6 +8,8 @@
     "cv:generate": "node packages/engine/cli.mjs generate",
     "cv:test": "node packages/engine/cli.mjs generate --job data/exemplo-vaga.txt --company \"Operadora Logistica Exemplo\" --role \"Supervisor de Logistica e Supply Chain\" --platform \"LinkedIn\"",
     "cv:batch": "node packages/engine/cli.mjs batch --file data/exemplo-lote-vagas.json",
-    "cv:batch:dry": "node packages/engine/cli.mjs batch --file data/exemplo-lote-vagas.json --sync-sheets --dry-run"
+    "cv:batch:dry": "node packages/engine/cli.mjs batch --file data/exemplo-lote-vagas.json --sync-sheets --dry-run",
+    "prospect:run": "node packages/collectors/prospect.mjs --min-score 60 --max-cvs 8 --sync-sheets",
+    "prospect:dry": "node packages/collectors/prospect.mjs --min-score 60 --max-cvs 5 --sync-sheets --dry-run"
   }
 }

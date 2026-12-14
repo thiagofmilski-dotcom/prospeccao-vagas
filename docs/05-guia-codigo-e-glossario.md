@@ -34,11 +34,18 @@ prospeccao-vagas/
 │   └── schema.sql                    # Planta baixa das 8 tabelas que suportam B2C e B2B
 │
 ├── packages/                         # MOTORES REUTILIZÁVEIS (o "cérebro" da operação)
-│   └── engine/                       # Motor Zero-Token de ATS e Currículos
-│       ├── ats-matcher.mjs           # Calcula o Score ATS ponderado, filtra exclusões e escolhe os melhores blocos (0 tokens)
-│       ├── cv-renderer.mjs           # Transforma os blocos escolhidos em HTML bonito e gera o PDF A4
-│       ├── sheets-sync.mjs           # Conector que envia vagas/CVs ao Google Sheets sem duplicar linhas
-│       └── cli.mjs                   # "Painel de comando" (modo generate individual e batch em lote)
+│   ├── engine/                       # Motor Zero-Token de ATS, Currículos e Auditoria
+│   │   ├── ats-matcher.mjs           # Calcula o Score ATS ponderado, filtra exclusões e escolhe os melhores blocos (0 tokens)
+│   │   ├── cv-renderer.mjs           # Transforma os blocos escolhidos em HTML bonito e gera o PDF A4
+│   │   ├── sheets-sync.mjs           # Conector que envia vagas/CVs ao Google Sheets sem duplicar linhas
+│   │   ├── linkedin-audit.mjs        # Analisa frequência real de palavras-chave do mercado e preenche Auditoria_LinkedIn
+│   │   └── cli.mjs                   # "Painel de comando" (modo generate individual e batch em lote)
+│   └── collectors/                   # Coletores de Vagas Reais (Fase 2 — 0 tokens)
+│       ├── gupy.mjs                  # Coleta vagas estruturadas do Portal Gupy (__NEXT_DATA__)
+│       ├── linkedin.mjs              # Coleta vagas públicas do LinkedIn Jobs com pausa respeitosa
+│       ├── infojobs.mjs              # Coleta vagas do InfoJobs Brasil lendo JSON-LD (schema.org)
+│       ├── indeed.mjs                # Adapter preparado para captura via Extensão na Fase 3
+│       └── prospect.mjs              # Orquestrador: coleta em paralelo -> filtra -> audita LinkedIn -> gera PDFs -> Sheets
 │
 ├── output/                           # [PRIVADO - NÃO SOBE] Produtos acabados (HTML, PDF e relatório ATS)
 │   └── cvs_gerados/                  # Onde cada currículo sob medida é salvo
@@ -156,3 +163,8 @@ Veja a "linha de produção" que roda em menos de 2 segundos e com **0 tokens**:
 | **Deduplicação & Hash (SHA-1)** | Gerar um "código de barras" único (`VAG-XXXXXXXX`) a partir do link/título da vaga para nunca cadastrar a mesma vaga duas vezes. | Conferência de código de barras para impedir entrada duplicada no estoque. |
 | **Idempotência** | Garantia de que rodar o mesmo comando 2 ou 10 vezes produz sempre o mesmo resultado limpo (sem criar linhas repetidas na planilha). | Conferir a mesma NF duas vezes no sistema e o WMS avisar "já lançada" em vez de dobrar o estoque. |
 | **Dry-Run (Simulação)** | Modo de teste (`--dry-run`) que valida tudo contra o sistema real, mas **sem gravar** nada ainda. | Ensaio de inventário antes de fechar o balanço oficial. |
+| **Coletor / Parser Estruturado** | Programa que lê páginas públicas (como Gupy, InfoJobs e LinkedIn) e extrai apenas os campos úteis (Empresa, Cargo, Salário, Descrição) sem usar IA. | Triagem automática que lê a etiqueta de cada caixa e joga direto no WMS. |
+| **JSON-LD (`schema.org`)** | Bloco de dados invisível que sites como o InfoJobs deixam pronto para o Google ler (título, empresa, salário e descrição organizados). | Código de barras padronizado GS1 na caixa — qualquer leitor entende na hora. |
+| **Rate Limiting (Pausa Respeitosa)** | Colocar pequenas pausas (`sleep`) entre consultas para não sobrecarregar o site de vagas e evitar bloqueios (`HTTP 429`). | Respeitar a velocidade da doca para não formar fila nem travar o pátio. |
+| **`Promise.all` (Paralelismo)** | Rodar vários coletores (Gupy + LinkedIn + InfoJobs) **ao mesmo tempo** em vez de esperar um terminar para começar o outro. | Abrir 3 docas recebendo caminhões simultaneamente em vez de 1 só. |
+| **Orquestrador (`prospect.mjs`)** | Arquivo maestro que coordena todas as peças na ordem certa: coleta → deduplica → audita LinkedIn → gera PDFs → atualiza planilha. | O supervisor de operações conectando Recebimento, Estoque e Expedição. |
