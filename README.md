@@ -62,13 +62,7 @@ Os arquivos são gerados em `output/cvs_gerados/`.
 
 ## Status Atual do Projeto (Spec v1.0)
 
-- [x] **Baseline `v0.3.0` congelada** (tag Git `v0.3.0`) + **Especificação Técnica v1.0** (`docs/SPEC-v1.0.md`) + **Relatório de Consolidação** (`docs/07-relatorio-consolidacao-v0.3.0.md`).
-- [x] **Fase 0 — Fechamento Técnico (`v0.4.0`):**
-  - 3 indicadores independentes e explicáveis (`professionalCompatibility`, `requirementsCompatibility`, `documentQuality`, LGPD Art. 20);
-  - Suporte nativo a **Primeiro Emprego** (sem experiência formal, sem penalização automática, zero invenção);
-  - 5 moldes ATS-safe (`executivo`, `moderno`, `compacto`, `operacional`, `primeiro-emprego`) validados por extração textual real dos PDFs;
-  - `linkedin-audit.mjs` 100% dinâmico (zero textos hardcoded);
-  - Suíte automatizada `node --test` com 0 dependências npm externas.
-- [ ] **Fase 1 (Aguardando aprovação):** Fundação de dados e autenticação (Supabase, migrations `0001..0005`, RLS + testes negativos de isolamento).
+- [x] **Baseline `v0.4.1` congelada** (tag Git `v0.4.1`) — Motor determinístico v2.1 (3 indicadores, Primeiro Emprego, 5 moldes ATS-safe, `linkedin-audit` dinâmico, 20 testes passando, 0 dependências npm).
+- [ ] **Fase 1 (Em andamento — SQL pronto, aguardando execução ao vivo no Supabase):** Migrations `0001..0005` multi-tenant + RLS nas 20 tabelas + triggers anti-sequestro + Storage privado `resumes` + bateria de 7 testes negativos (`database/tests/rls_isolation.test.sql`).
 - [ ] **Fase 2–7:** API `/api/v1/`, Web SaaS MVP, Inteligência de vagas, Automação assistida/Extensão, IA sob demanda e B2B.
 - [ ] **Fase 4:** Painel Web SaaS + Supabase (B2C + B2B) + monetização recorrente.
