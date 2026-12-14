@@ -63,6 +63,10 @@ Os arquivos são gerados em `output/cvs_gerados/`.
 ## Status Atual do Projeto (Spec v1.0)
 
 - [x] **Baseline `v0.4.1` congelada** (tag Git `v0.4.1`) — Motor determinístico v2.1 (3 indicadores, Primeiro Emprego, 5 moldes ATS-safe, `linkedin-audit` dinâmico, 20 testes passando, 0 dependências npm).
-- [ ] **Fase 1 (Em andamento — SQL pronto, aguardando execução ao vivo no Supabase):** Migrations `0001..0005` multi-tenant + RLS nas 20 tabelas + triggers anti-sequestro + Storage privado `resumes` + bateria de 7 testes negativos (`database/tests/rls_isolation.test.sql`).
-- [ ] **Fase 2–7:** API `/api/v1/`, Web SaaS MVP, Inteligência de vagas, Automação assistida/Extensão, IA sob demanda e B2B.
+- [x] **Fase 1 (100% Homologada ao Vivo no Supabase PostgreSQL 17 — `sa-east-1`):**
+  - Migrations `0001..0005` aplicadas + 4 planos semeados (`free`, `pro_b2c`, `agency_b2b`, `institutional`);
+  - RLS + `FORCE RLS` nas 20 tabelas + schema `private` + triggers anti-sequestro + Storage privado `resumes`;
+  - **9/9 testes reais de isolamento RLS/Storage/Anon aprovados ao vivo** + **Supabase Security Advisor: `0` alertas (`lints: []`)**.
+- [ ] **Fase 2 (Próxima):** API `/api/v1/` + extração de `packages/domain/` e `packages/services/` + processamento assíncrono (preservando 100% da CLI).
+- [ ] **Fase 3–7:** Web SaaS MVP, Inteligência de vagas, Automação assistida/Extensão, IA sob demanda e B2B.
 - [ ] **Fase 4:** Painel Web SaaS + Supabase (B2C + B2B) + monetização recorrente.

@@ -80,6 +80,11 @@ BEGIN
 
     INSERT INTO public.applications (id, org_id, candidate_id, job_id, resume_document_id, professional_compatibility_score)
     VALUES (v_app_a1, v_org_a, v_cand_a1, v_job_1, v_resume_a1, 90);
+
+    INSERT INTO storage.objects (bucket_id, name, owner)
+    VALUES
+        ('resumes', v_org_a || '/' || v_cand_a1 || '/cv-a1.pdf', v_cand_a1_user),
+        ('resumes', v_org_b || '/' || v_cand_b1 || '/cv-b1.pdf', v_cand_b1_user);
 END $$;
 
 -- ============================================================================
@@ -229,6 +234,50 @@ BEGIN
     END IF;
 END $$;
 
-SELECT 'TODOS OS 7 TESTES DE ISOLAMENTO RLS PASSARAM COM SUCESSO!' AS resultado_auditoria_rls;
+-- TESTE 8 (NEGATIVO - STORAGE IDOR): Candidato A1 lê seu próprio PDF, mas recebe 0 linhas ao tentar ler PDF de B1
+DO $$
+DECLARE
+    v_own INT;
+    v_other INT;
+BEGIN
+    PERFORM set_config('request.jwt.claim.sub', 'aaaa0004-0000-0000-0000-000000000004', TRUE);
+    PERFORM set_config('request.jwt.claims', '{"sub":"aaaa0004-0000-0000-0000-000000000004","role":"authenticated"}', TRUE);
+
+    SELECT COUNT(*) INTO v_own FROM storage.objects
+    WHERE bucket_id = 'resumes' AND name = '11111111-1111-1111-1111-111111111111/cccc0001-0000-0000-0000-000000000001/cv-a1.pdf';
+
+    SELECT COUNT(*) INTO v_other FROM storage.objects
+    WHERE bucket_id = 'resumes' AND name = '22222222-2222-2222-2222-222222222222/cccc0002-0000-0000-0000-000000000002/cv-b1.pdf';
+
+    IF v_own <> 1 THEN RAISE EXCEPTION 'FALHA TESTE 8: Titular não leu seu próprio PDF no Storage!'; END IF;
+    IF v_other <> 0 THEN RAISE EXCEPTION 'FALHA TESTE 8: Candidato A1 leu PDF de B1 no Storage!'; END IF;
+END $$;
+
+-- TESTE 9 (NEGATIVO - ANON): Role anon recebe 0 linhas e é bloqueada no schema private
+RESET ROLE;
+SET LOCAL ROLE anon;
+DO $$
+DECLARE
+    v_c1 INT;
+    v_c2 INT;
+    v_denied BOOLEAN := FALSE;
+BEGIN
+    SELECT COUNT(*) INTO v_c1 FROM public.candidates;
+    SELECT COUNT(*) INTO v_c2 FROM storage.objects WHERE bucket_id = 'resumes';
+    IF v_c1 <> 0 OR v_c2 <> 0 THEN
+        RAISE EXCEPTION 'FALHA TESTE 9: Role anon visualizou dados privados!';
+    END IF;
+
+    BEGIN
+        PERFORM private.app_can_access_candidate('11111111-1111-1111-1111-111111111111', 'cccc0001-0000-0000-0000-000000000001', 'read');
+    EXCEPTION WHEN insufficient_privilege THEN
+        v_denied := TRUE;
+    END;
+    IF NOT v_denied THEN
+        RAISE EXCEPTION 'FALHA TESTE 9: Role anon conseguiu executar funcao no schema private!';
+    END IF;
+END $$;
+
+SELECT 'TODOS OS 9 TESTES DE ISOLAMENTO RLS, STORAGE E ANON PASSARAM COM SUCESSO!' AS resultado_auditoria_rls;
 
 ROLLBACK;
