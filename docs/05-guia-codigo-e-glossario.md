@@ -16,10 +16,17 @@ prospeccao-vagas/
 ├── package.json                      # "Ficha técnica" do projeto Node.js (nome, versão e comandos rápidos)
 ├── README.md                         # Vitrine inicial do repositório no GitHub
 │
+├── config/                           # CONFIGURAÇÕES (IDs de planilha/integrações)
+│   ├── sheets.template.json          # Molde de configuração do Google Sheets (sobe para o GitHub)
+│   └── sheets.local.json             # [PRIVADO - NÃO SOBE] ID real da sua planilha no Google Sheets
+│
 ├── data/                             # DADOS (a "matéria-prima" que o motor lê)
+│   ├── taxonomies/
+│   │   └── logistica.json            # Dicionário de palavras-chave e pesos do nicho (replicável para qualquer área!)
 │   ├── perfil-mestre.template.json   # Molde vazio do Perfil Mestre (sobe para o GitHub como exemplo)
 │   ├── respostas-padrao.template.json# Molde vazio do Dicionário de Respostas (sobe para o GitHub)
 │   ├── exemplo-vaga.txt              # Texto de uma vaga fictícia para testar o motor
+│   ├── exemplo-lote-vagas.json       # Lote de exemplo (4 vagas: LinkedIn, Gupy, Indeed, InfoJobs) para testar batch
 │   ├── perfil-mestre.local.json      # [PRIVADO - NÃO SOBE] Seus dados reais e 23 blocos dos 4 CVs
 │   └── respostas-padrao.local.json   # [PRIVADO - NÃO SOBE] Suas respostas reais (salário, telefone, etc.)
 │
@@ -28,9 +35,10 @@ prospeccao-vagas/
 │
 ├── packages/                         # MOTORES REUTILIZÁVEIS (o "cérebro" da operação)
 │   └── engine/                       # Motor Zero-Token de ATS e Currículos
-│       ├── ats-matcher.mjs           # Calcula o Score ATS (0-100%) e escolhe os melhores blocos (0 tokens)
+│       ├── ats-matcher.mjs           # Calcula o Score ATS ponderado, filtra exclusões e escolhe os melhores blocos (0 tokens)
 │       ├── cv-renderer.mjs           # Transforma os blocos escolhidos em HTML bonito e gera o PDF A4
-│       └── cli.mjs                   # "Painel de comando" que você roda no terminal para acionar tudo
+│       ├── sheets-sync.mjs           # Conector que envia vagas/CVs ao Google Sheets sem duplicar linhas
+│       └── cli.mjs                   # "Painel de comando" (modo generate individual e batch em lote)
 │
 ├── output/                           # [PRIVADO - NÃO SOBE] Produtos acabados (HTML, PDF e relatório ATS)
 │   └── cvs_gerados/                  # Onde cada currículo sob medida é salvo
@@ -143,3 +151,8 @@ Veja a "linha de produção" que roda em menos de 2 segundos e com **0 tokens**:
 | **Extensão Manifest V3** | Padrão atual e oficial do Google Chrome e Microsoft Edge para criar extensões seguras que interagem com páginas abertas no navegador. | Um assistente que trabalha ao seu lado na sua própria mesa. |
 | **SaaS / PWA** | **SaaS** = Software vendido como assinatura online. **PWA** = Site que se comporta e pode ser instalado como aplicativo no celular sem passar pelas lojas Apple/Google. | Serviço por assinatura mensal acessível de qualquer lugar. |
 | **Regex (Expressão Regular)** | Padrão de busca inteligente em textos (usamos no `ats-matcher.mjs` para achar palavras exatas sem confundir pedaços de palavras). | Filtro avançado de conferência. |
+| **Desacoplamento** | Separar dados/regras do código principal (ex.: tirar as palavras de Logística do código e colocar em `data/taxonomies/logistica.json`). | Em vez de construir uma fábrica só para 1 produto, você troca apenas o molde e produz qualquer item (qualquer profissão no SaaS!). |
+| **Batch (Processamento em Lote)** | Executar uma tarefa sobre dezenas ou centenas de itens de uma só vez em vez de 1 por 1. | Processar um romaneio inteiro de 50 pedidos de uma vez na expedição. |
+| **Deduplicação & Hash (SHA-1)** | Gerar um "código de barras" único (`VAG-XXXXXXXX`) a partir do link/título da vaga para nunca cadastrar a mesma vaga duas vezes. | Conferência de código de barras para impedir entrada duplicada no estoque. |
+| **Idempotência** | Garantia de que rodar o mesmo comando 2 ou 10 vezes produz sempre o mesmo resultado limpo (sem criar linhas repetidas na planilha). | Conferir a mesma NF duas vezes no sistema e o WMS avisar "já lançada" em vez de dobrar o estoque. |
+| **Dry-Run (Simulação)** | Modo de teste (`--dry-run`) que valida tudo contra o sistema real, mas **sem gravar** nada ainda. | Ensaio de inventário antes de fechar o balanço oficial. |

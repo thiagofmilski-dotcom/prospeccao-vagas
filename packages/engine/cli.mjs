@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { matchAndBuildProfile } from "./ats-matcher.mjs";
+import { loadTaxonomy, matchAndBuildProfile } from "./ats-matcher.mjs";
 import { renderCvHtml, renderPdfFromHtml } from "./cv-renderer.mjs";
+import { buildJobId, loadSheetsConfig, syncJobsToSheets } from "./sheets-sync.mjs";
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -25,79 +26,197 @@ function slugify(str = "") {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 50);
+    .slice(0, 48);
 }
 
+function processSingleJob(profile, taxonomy, job, options) {
+  const { outDir, minScore, generatePdf } = options;
+  const company = job.company || "Empresa";
+  const role = job.role || "Vaga";
+  const platform = job.platform || "LinkedIn";
+  const url = job.url || "";
+  const jobId = job.jobId || buildJobId(platform, company, role, url);
+
+  const result = matchAndBuildProfile(profile, role, job.description || "", taxonomy);
+  const qualified = !result.disqualified && result.atsScore >= minScore;
+
+  let htmlPath = null;
+  let pdfPath = null;
+  let pdfStatus = { ok: false, reason: "Vaga abaixo do corte ou desqualificada" };
+
+  if (qualified) {
+    fs.mkdirSync(outDir, { recursive: true });
+    const baseName = `CV_${slugify(profile.dados_pessoais.nome_completo)}_${slugify(company)}_${slugify(role)}`;
+    htmlPath = path.join(outDir, `${baseName}.html`);
+    const targetPdf = path.join(outDir, `${baseName}.pdf`);
+    const reportPath = path.join(outDir, `${baseName}.ats.json`);
+
+    fs.writeFileSync(htmlPath, renderCvHtml(result.cvData), "utf-8");
+
+    if (generatePdf) {
+      try {
+        pdfStatus = renderPdfFromHtml(htmlPath, targetPdf);
+        if (pdfStatus.ok) pdfPath = targetPdf;
+      } catch (err) {
+        pdfStatus = { ok: false, reason: err.message };
+      }
+    } else {
+      pdfStatus = { ok: false, reason: "Ignorado (--no-pdf)" };
+    }
+
+    const report = {
+      jobId,
+      generatedAt: new Date().toISOString(),
+      tokensUsed: 0,
+      taxonomyNiche: result.taxonomyNiche,
+      platform,
+      company,
+      role,
+      url,
+      atsScore: result.atsScore,
+      matchedKeywords: result.matchedKeywords,
+      missingKeywords: result.missingKeywords,
+      selectedHeadline: result.cvData.headline,
+      htmlPath,
+      pdfPath
+    };
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), "utf-8");
+  }
+
+  let status = "CV Gerado";
+  let notes = "";
+  if (result.disqualified) {
+    status = "Descartada";
+    notes = `Excluída por filtro: ${result.excludedHits.join(", ")}`;
+  } else if (!qualified) {
+    status = "Descartada";
+    notes = `Score ATS (${result.atsScore}%) abaixo do mínimo (${minScore}%)`;
+  }
+
+  return {
+    jobId,
+    platform,
+    company,
+    role,
+    model: job.model || "Presencial",
+    location: job.location || "",
+    salary: job.salary || "",
+    url,
+    atsScore: result.atsScore,
+    totalJobKeywords: result.totalJobKeywords,
+    matchedKeywords: result.matchedKeywords,
+    missingKeywords: result.missingKeywords,
+    disqualified: result.disqualified,
+    excludedHits: result.excludedHits,
+    qualified,
+    selectedHeadline: result.cvData.headline,
+    htmlPath,
+    pdfPath,
+    pdfStatus,
+    status,
+    notes
+  };
+}
+
+// ---- Execução CLI ----
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0] || "generate";
 
-if (cmd !== "generate") {
-  console.error("Uso: node packages/engine/cli.mjs generate --job <arquivo.txt> --company <Empresa> --role <Cargo> [--platform LinkedIn]");
+if (!["generate", "batch"].includes(cmd)) {
+  console.error("Comandos disponíveis:");
+  console.error("  node packages/engine/cli.mjs generate --job <arquivo.txt> --company <Empresa> --role <Cargo> [--platform LinkedIn] [--sync-sheets] [--dry-run]");
+  console.error("  node packages/engine/cli.mjs batch --file <lote.json> [--min-score 65] [--sync-sheets] [--dry-run]");
   process.exit(1);
 }
 
 const rootDir = process.cwd();
 const profilePath = path.resolve(rootDir, args.profile || "data/perfil-mestre.local.json");
-const jobFilePath = path.resolve(rootDir, args.job || "data/exemplo-vaga.txt");
+const taxonomyPath = args.taxonomy ? path.resolve(rootDir, args.taxonomy) : undefined;
 
 if (!fs.existsSync(profilePath)) {
   console.error(`Perfil Mestre não encontrado: ${profilePath}`);
   process.exit(1);
 }
-if (!fs.existsSync(jobFilePath)) {
-  console.error(`Arquivo de descrição da vaga não encontrado: ${jobFilePath}`);
-  process.exit(1);
-}
 
 const profile = JSON.parse(fs.readFileSync(profilePath, "utf-8"));
-const jobDescription = fs.readFileSync(jobFilePath, "utf-8");
-const company = args.company || "Empresa";
-const role = args.role || "Vaga";
-const platform = args.platform || "LinkedIn";
-
-const result = matchAndBuildProfile(profile, role, jobDescription);
+const taxonomy = loadTaxonomy(taxonomyPath);
+const minScore = Number(args["min-score"] ?? (cmd === "batch" ? 65 : 0));
+const generatePdf = args["no-pdf"] !== "true";
 const outDir = path.resolve(rootDir, "output/cvs_gerados");
-fs.mkdirSync(outDir, { recursive: true });
 
-const baseName = `CV_${slugify(profile.dados_pessoais.nome_completo)}_${slugify(company)}_${slugify(role)}`;
-const htmlPath = path.join(outDir, `${baseName}.html`);
-const pdfPath = path.join(outDir, `${baseName}.pdf`);
-const reportPath = path.join(outDir, `${baseName}.ats.json`);
+let jobs = [];
+if (cmd === "generate") {
+  const jobFilePath = path.resolve(rootDir, args.job || "data/exemplo-vaga.txt");
+  if (!fs.existsSync(jobFilePath)) {
+    console.error(`Arquivo de descrição da vaga não encontrado: ${jobFilePath}`);
+    process.exit(1);
+  }
+  jobs = [
+    {
+      company: args.company || "Empresa",
+      role: args.role || "Vaga",
+      platform: args.platform || "LinkedIn",
+      model: args.model || "Presencial",
+      location: args.location || "",
+      salary: args.salary || "",
+      url: args.url || "",
+      description: fs.readFileSync(jobFilePath, "utf-8")
+    }
+  ];
+} else {
+  const batchFilePath = path.resolve(rootDir, args.file || "data/exemplo-lote-vagas.json");
+  if (!fs.existsSync(batchFilePath)) {
+    console.error(`Arquivo de lote não encontrado: ${batchFilePath}`);
+    process.exit(1);
+  }
+  const parsed = JSON.parse(fs.readFileSync(batchFilePath, "utf-8"));
+  jobs = Array.isArray(parsed) ? parsed : (parsed.vagas || []);
+}
 
-const html = renderCvHtml(result.cvData);
-fs.writeFileSync(htmlPath, html, "utf-8");
+console.log(`=== MOTOR ZERO-TOKEN (${cmd.toUpperCase()}) ===`);
+console.log(`Taxonomia         : ${taxonomy.name} (${taxonomy.keywords.length} termos)`);
+console.log(`Total de vagas    : ${jobs.length} | Corte ATS mínimo: ${minScore}% | Tokens usados: 0\n`);
 
-let pdfStatus = { ok: false, reason: "PDF ignorado (--no-pdf)" };
-if (args["no-pdf"] !== "true") {
-  try {
-    pdfStatus = renderPdfFromHtml(htmlPath, pdfPath);
-  } catch (err) {
-    pdfStatus = { ok: false, reason: err.message };
+const processed = [];
+for (const job of jobs) {
+  const res = processSingleJob(profile, taxonomy, job, { outDir, minScore, generatePdf });
+  processed.push(res);
+
+  const badge = res.disqualified
+    ? `[DESCARTADA - filtro: ${res.excludedHits.join(", ")}]`
+    : res.qualified
+      ? `[CV GERADO - ATS ${res.atsScore}%]`
+      : `[ABAIXO DO CORTE - ATS ${res.atsScore}%]`;
+
+  console.log(`${badge} ${res.jobId} | ${res.platform} | ${res.company} — ${res.role}`);
+  if (res.qualified) {
+    console.log(`   Headline : ${res.selectedHeadline}`);
+    console.log(`   Match    : ${res.matchedKeywords.length}/${res.totalJobKeywords} termos | Gaps: ${res.missingKeywords.join(", ") || "Nenhum"}`);
+    console.log(`   PDF      : ${res.pdfPath || `Não gerado (${res.pdfStatus.reason})`}`);
   }
 }
 
-const report = {
-  generatedAt: new Date().toISOString(),
-  tokensUsed: 0,
-  platform,
-  company,
-  role,
-  atsScore: result.atsScore,
-  matchedKeywords: result.matchedKeywords,
-  missingKeywords: result.missingKeywords,
-  selectedHeadline: result.cvData.headline,
-  htmlPath,
-  pdfPath: pdfStatus.ok ? pdfPath : null
-};
+const totalQualified = processed.filter((p) => p.qualified).length;
+const totalDiscarded = processed.length - totalQualified;
+console.log(`\nResumo: ${totalQualified} currículo(s) gerado(s) | ${totalDiscarded} vaga(s) descartada(s) | Tokens consumidos: 0`);
 
-fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), "utf-8");
+if (args["sync-sheets"] === "true") {
+  const sheetsCfg = loadSheetsConfig(rootDir, args["sheet-id"]);
+  const dryRun = args["dry-run"] === "true";
+  const syncRes = syncJobsToSheets(processed, {
+    spreadsheetId: sheetsCfg.spreadsheet_id,
+    tabName: sheetsCfg.tab_vagas,
+    candidateId: profile.candidato_id || sheetsCfg.default_candidate_id,
+    dryRun
+  });
 
-console.log("=== MOTOR ZERO-TOKEN — RESULTADO ===");
-console.log(`Tokens consumidos : 0`);
-console.log(`Empresa / Cargo   : ${company} — ${role} (${platform})`);
-console.log(`Score ATS         : ${result.atsScore}% (${result.matchedKeywords.length}/${result.totalJobKeywords} termos)`);
-console.log(`Match             : ${result.matchedKeywords.join(", ") || "-"}`);
-console.log(`Gaps (faltantes)  : ${result.missingKeywords.join(", ") || "Nenhum!"}`);
-console.log(`Headline escolhida: ${result.cvData.headline}`);
-console.log(`HTML gerado       : ${htmlPath}`);
-console.log(`PDF gerado        : ${pdfStatus.ok ? pdfPath : `Não gerado (${pdfStatus.reason})`}`);
+  if (!syncRes.ok) {
+    console.error(`Erro ao sincronizar com Google Sheets: ${syncRes.reason}`);
+    process.exit(1);
+  }
+  if (dryRun) {
+    console.log(`[DRY-RUN SHEETS] Validado contra a planilha real: ${syncRes.wouldAppend} linha(s) pronta(s) para envio, ${syncRes.skipped} duplicata(s) ignorada(s).`);
+  } else {
+    console.log(`[GOOGLE SHEETS] Sincronizado! ${syncRes.appended} vaga(s) adicionada(s), ${syncRes.skipped} duplicata(s) ignorada(s).`);
+  }
+}

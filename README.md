@@ -63,8 +63,7 @@ Os arquivos são gerados em `output/cvs_gerados/`.
 ## Status Atual do Projeto
 
 - [x] **Fase 0:** Fundação, Planilha Mestre no Google Sheets, Git + GitHub e documentação completa.
-- [x] **Fase 1 (Core):** Motor Zero-Token v1 (`ats-matcher`, `cv-renderer`, `cli`) testado gerando PDF ATS de 1 página.
-- [ ] **Fase 1 (Fechamento):** Sync automático Motor → Google Sheets + geração em lote (`batch`) + taxonomias por área.
+- [x] **Fase 1 (100% Concluída):** Motor Zero-Token (`ats-matcher`, `cv-renderer`, `sheets-sync`, `cli`), taxonomias externas por nicho, modo lote (`batch`) com filtro de exclusões e sync deduplicado com Google Sheets.
 - [ ] **Fase 2:** Coletores de vagas (**LinkedIn, Indeed, Gupy, InfoJobs**) + Auditoria automática de LinkedIn.
 - [ ] **Fase 3:** Extensão Chrome/Edge (Score ATS na tela + preenchimento automático em 1 clique).
 - [ ] **Fase 4:** Painel Web SaaS + Supabase (B2C + B2B) + monetização recorrente.

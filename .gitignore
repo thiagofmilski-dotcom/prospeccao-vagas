@@ -16,8 +16,8 @@ output/cvs_gerados/
 .env.local
 *.pem
 *.key
-data/perfil-mestre.local.json
-data/respostas-padrao.local.json
+data/*.local.json
+config/*.local.json
 
 # OS / IDE
 .DS_Store

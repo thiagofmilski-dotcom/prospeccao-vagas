@@ -1,0 +1,42 @@
+[
+  {
+    "platform": "LinkedIn",
+    "company": "Rede Alimenticia Sul",
+    "role": "Supervisor de Logística e Operações",
+    "model": "Presencial",
+    "location": "Curitiba - PR",
+    "salary": "R$ 4.800",
+    "url": "https://www.linkedin.com/jobs/view/exemplo-001",
+    "description": "Liderança de equipe operacional de grande porte no setor alimentício e alto giro. Controle de validade FEFO, perecíveis, recebimento, expedição, gestão de KPIs, redução de perdas, custos operacionais, Excel Avançado, Power BI e ERP SAP."
+  },
+  {
+    "platform": "Gupy",
+    "company": "Distribuidora Parana Express",
+    "role": "Líder de Logística e Estoque",
+    "model": "Presencial",
+    "location": "São José dos Pinhais - PR (RMC)",
+    "salary": "R$ 4.500",
+    "url": "https://paranaexpress.gupy.io/jobs/exemplo-002",
+    "description": "Gestão de estoque, inventário rotativo, conferência de Notas Fiscais (NF-e), endereçamento, WMS e ERP, planejamento de rotas e distribuição regional, análise de desvios e indicadores em Power BI e SQL. CNH B obrigatória."
+  },
+  {
+    "platform": "Indeed",
+    "company": "E-commerce MegaFulfillment",
+    "role": "Supervisor Operacional de Expedição",
+    "model": "Híbrido",
+    "location": "Curitiba - PR (CIC)",
+    "salary": "R$ 5.000",
+    "url": "https://br.indeed.com/viewjob?jk=exemplo-003",
+    "description": "Supervisão de operação de alto giro e e-commerce: separação, conferência, programação de cargas e docas, interface com transportadoras, garantia de SLA, pós-venda com clientes, controle de despesas, PDCA/Lean e Power BI."
+  },
+  {
+    "platform": "InfoJobs",
+    "company": "Logistica Teste Ltda",
+    "role": "Estágio em Logística",
+    "model": "Presencial",
+    "location": "Curitiba - PR",
+    "salary": "R$ 1.200",
+    "url": "https://www.infojobs.com.br/vaga-exemplo-004",
+    "description": "Apoio em planilhas de Excel e conferência básica de estoque."
+  }
+]
