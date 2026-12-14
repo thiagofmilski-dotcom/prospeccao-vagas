@@ -1,6 +1,6 @@
 {
   "name": "prospeccao-vagas",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "description": "Plataforma Web SaaS + Extensão de Prospecção de Vagas (Motor Zero-Token B2C/B2B)",
