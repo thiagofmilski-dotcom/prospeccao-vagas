@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadTaxonomy, matchAndBuildProfile } from "./ats-matcher.mjs";
-import { renderCvHtml, renderPdfFromHtml } from "./cv-renderer.mjs";
+import { AVAILABLE_TEMPLATES, renderCvHtml, renderPdfFromHtml } from "./cv-renderer.mjs";
 import { buildJobId, loadSheetsConfig, syncJobsToSheets } from "./sheets-sync.mjs";
 
 function parseArgs(argv) {
@@ -30,28 +30,36 @@ function slugify(str = "") {
 }
 
 function processSingleJob(profile, taxonomy, job, options) {
-  const { outDir, minScore, generatePdf } = options;
+  const { outDir, minScore, generatePdf, templateId } = options;
   const company = job.company || "Empresa";
   const role = job.role || "Vaga";
   const platform = job.platform || "LinkedIn";
   const url = job.url || "";
   const jobId = job.jobId || buildJobId(platform, company, role, url);
 
-  const result = matchAndBuildProfile(profile, role, job.description || "", taxonomy);
+  const result = matchAndBuildProfile(profile, role, job.description || "", {
+    taxonomy,
+    jobMeta: { model: job.model, location: job.location }
+  });
   const qualified = !result.disqualified && result.atsScore >= minScore;
 
   let htmlPath = null;
   let pdfPath = null;
   let pdfStatus = { ok: false, reason: "Vaga abaixo do corte ou desqualificada" };
+  const usedTemplate = templateId || (
+    result.journeyType === "first_job" && (!result.cvData.experiencias || result.cvData.experiencias.length === 0)
+      ? "primeiro-emprego"
+      : "executivo"
+  );
 
   if (qualified) {
     fs.mkdirSync(outDir, { recursive: true });
-    const baseName = `CV_${slugify(profile.dados_pessoais.nome_completo)}_${slugify(company)}_${slugify(role)}`;
+    const baseName = `CV_${slugify(profile.dados_pessoais?.nome_completo || "candidato")}_${slugify(company)}_${slugify(role)}`;
     htmlPath = path.join(outDir, `${baseName}.html`);
     const targetPdf = path.join(outDir, `${baseName}.pdf`);
     const reportPath = path.join(outDir, `${baseName}.ats.json`);
 
-    fs.writeFileSync(htmlPath, renderCvHtml(result.cvData), "utf-8");
+    fs.writeFileSync(htmlPath, renderCvHtml(result.cvData, { templateId: usedTemplate }), "utf-8");
 
     if (generatePdf) {
       try {
@@ -68,11 +76,16 @@ function processSingleJob(profile, taxonomy, job, options) {
       jobId,
       generatedAt: new Date().toISOString(),
       tokensUsed: 0,
+      scoringVersion: result.scoringVersion,
+      disclaimer: result.disclaimer,
+      journeyType: result.journeyType,
+      templateId: usedTemplate,
       taxonomyNiche: result.taxonomyNiche,
       platform,
       company,
       role,
       url,
+      indicators: result.indicators,
       atsScore: result.atsScore,
       matchedKeywords: result.matchedKeywords,
       missingKeywords: result.missingKeywords,
@@ -90,7 +103,7 @@ function processSingleJob(profile, taxonomy, job, options) {
     notes = `Excluída por filtro: ${result.excludedHits.join(", ")}`;
   } else if (!qualified) {
     status = "Descartada";
-    notes = `Score ATS (${result.atsScore}%) abaixo do mínimo (${minScore}%)`;
+    notes = `Compatibilidade (${result.atsScore}%) abaixo do mínimo (${minScore}%)`;
   }
 
   return {
@@ -102,6 +115,9 @@ function processSingleJob(profile, taxonomy, job, options) {
     location: job.location || "",
     salary: job.salary || "",
     url,
+    scoringVersion: result.scoringVersion,
+    disclaimer: result.disclaimer,
+    indicators: result.indicators,
     atsScore: result.atsScore,
     totalJobKeywords: result.totalJobKeywords,
     matchedKeywords: result.matchedKeywords,
@@ -109,6 +125,7 @@ function processSingleJob(profile, taxonomy, job, options) {
     disqualified: result.disqualified,
     excludedHits: result.excludedHits,
     qualified,
+    templateId: usedTemplate,
     selectedHeadline: result.cvData.headline,
     htmlPath,
     pdfPath,
@@ -124,8 +141,14 @@ const cmd = args._[0] || "generate";
 
 if (!["generate", "batch"].includes(cmd)) {
   console.error("Comandos disponíveis:");
-  console.error("  node packages/engine/cli.mjs generate --job <arquivo.txt> --company <Empresa> --role <Cargo> [--platform LinkedIn] [--sync-sheets] [--dry-run]");
-  console.error("  node packages/engine/cli.mjs batch --file <lote.json> [--min-score 65] [--sync-sheets] [--dry-run]");
+  console.error(`  node packages/engine/cli.mjs generate --job <arquivo.txt> --company <Empresa> --role <Cargo> [--platform LinkedIn] [--template ${AVAILABLE_TEMPLATES.join("|")}] [--sync-sheets] [--dry-run]`);
+  console.error(`  node packages/engine/cli.mjs batch --file <lote.json> [--min-score 65] [--template ${AVAILABLE_TEMPLATES.join("|")}] [--sync-sheets] [--dry-run]`);
+  process.exit(1);
+}
+
+const templateId = args.template || null;
+if (templateId && !AVAILABLE_TEMPLATES.includes(templateId)) {
+  console.error(`Molde inválido "${templateId}". Opções válidas: ${AVAILABLE_TEMPLATES.join(", ")}`);
   process.exit(1);
 }
 
@@ -175,22 +198,23 @@ if (cmd === "generate") {
 
 console.log(`=== MOTOR ZERO-TOKEN (${cmd.toUpperCase()}) ===`);
 console.log(`Taxonomia         : ${taxonomy.name} (${taxonomy.keywords.length} termos)`);
-console.log(`Total de vagas    : ${jobs.length} | Corte ATS mínimo: ${minScore}% | Tokens usados: 0\n`);
+console.log(`Total de vagas    : ${jobs.length} | Corte mínimo: ${minScore}% | Molde: ${templateId || "auto"} | Tokens usados: 0\n`);
 
 const processed = [];
 for (const job of jobs) {
-  const res = processSingleJob(profile, taxonomy, job, { outDir, minScore, generatePdf });
+  const res = processSingleJob(profile, taxonomy, job, { outDir, minScore, generatePdf, templateId });
   processed.push(res);
 
+  const ind = res.indicators;
   const badge = res.disqualified
     ? `[DESCARTADA - filtro: ${res.excludedHits.join(", ")}]`
     : res.qualified
-      ? `[CV GERADO - ATS ${res.atsScore}%]`
-      : `[ABAIXO DO CORTE - ATS ${res.atsScore}%]`;
+      ? `[CV GERADO - Prof ${ind.professionalCompatibility.score}% | Req ${ind.requirementsCompatibility.score}% | Doc ${ind.documentQuality.score}%]`
+      : `[ABAIXO DO CORTE - Prof ${ind.professionalCompatibility.score}%]`;
 
   console.log(`${badge} ${res.jobId} | ${res.platform} | ${res.company} — ${res.role}`);
   if (res.qualified) {
-    console.log(`   Headline : ${res.selectedHeadline}`);
+    console.log(`   Molde    : ${res.templateId} | Headline: ${res.selectedHeadline}`);
     console.log(`   Match    : ${res.matchedKeywords.length}/${res.totalJobKeywords} termos | Gaps: ${res.missingKeywords.join(", ") || "Nenhum"}`);
     console.log(`   PDF      : ${res.pdfPath || `Não gerado (${res.pdfStatus.reason})`}`);
   }
@@ -199,6 +223,7 @@ for (const job of jobs) {
 const totalQualified = processed.filter((p) => p.qualified).length;
 const totalDiscarded = processed.length - totalQualified;
 console.log(`\nResumo: ${totalQualified} currículo(s) gerado(s) | ${totalDiscarded} vaga(s) descartada(s) | Tokens consumidos: 0`);
+console.log(`Aviso: ${processed[0]?.disclaimer || ""}`);
 
 if (args["sync-sheets"] === "true") {
   const sheetsCfg = loadSheetsConfig(rootDir, args["sheet-id"]);

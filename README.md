@@ -60,10 +60,15 @@ Os arquivos são gerados em `output/cvs_gerados/`.
 
 ---
 
-## Status Atual do Projeto
+## Status Atual do Projeto (Spec v1.0)
 
-- [x] **Fase 0:** Fundação, Planilha Mestre no Google Sheets, Git + GitHub e documentação completa.
-- [x] **Fase 1 (100% Concluída):** Motor Zero-Token (`ats-matcher`, `cv-renderer`, `sheets-sync`, `cli`), taxonomias externas por nicho, modo lote (`batch`) com filtro de exclusões e sync deduplicado com Google Sheets.
-- [x] **Fase 2 (100% Concluída):** Coletores de vagas reais (**Gupy, LinkedIn, InfoJobs** + adapter **Indeed** para Extensão) + Auditoria automática de LinkedIn + geração de CVs em lote + sync direto no Google Sheets.
-- [ ] **Fase 3:** Extensão Chrome/Edge (Score ATS na tela + preenchimento automático em 1 clique — incluindo Indeed).
+- [x] **Baseline `v0.3.0` congelada** (tag Git `v0.3.0`) + **Especificação Técnica v1.0** (`docs/SPEC-v1.0.md`) + **Relatório de Consolidação** (`docs/07-relatorio-consolidacao-v0.3.0.md`).
+- [x] **Fase 0 — Fechamento Técnico (`v0.4.0`):**
+  - 3 indicadores independentes e explicáveis (`professionalCompatibility`, `requirementsCompatibility`, `documentQuality`, LGPD Art. 20);
+  - Suporte nativo a **Primeiro Emprego** (sem experiência formal, sem penalização automática, zero invenção);
+  - 5 moldes ATS-safe (`executivo`, `moderno`, `compacto`, `operacional`, `primeiro-emprego`) validados por extração textual real dos PDFs;
+  - `linkedin-audit.mjs` 100% dinâmico (zero textos hardcoded);
+  - Suíte automatizada `node --test` com 0 dependências npm externas.
+- [ ] **Fase 1 (Aguardando aprovação):** Fundação de dados e autenticação (Supabase, migrations `0001..0005`, RLS + testes negativos de isolamento).
+- [ ] **Fase 2–7:** API `/api/v1/`, Web SaaS MVP, Inteligência de vagas, Automação assistida/Extensão, IA sob demanda e B2B.
 - [ ] **Fase 4:** Painel Web SaaS + Supabase (B2C + B2B) + monetização recorrente.

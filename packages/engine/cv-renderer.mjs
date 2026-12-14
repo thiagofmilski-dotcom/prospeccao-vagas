@@ -2,6 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
+export const RENDERER_VERSION = "2.0.0";
+export const AVAILABLE_TEMPLATES = [
+  "executivo",
+  "moderno",
+  "compacto",
+  "operacional",
+  "primeiro-emprego"
+];
+
 function esc(str = "") {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -10,13 +19,118 @@ function esc(str = "") {
     .replace(/"/g, "&quot;");
 }
 
-/**
- * Renderiza HTML ATS-Friendly de 1 página replicando o layout executivo dos CVs validados.
- */
-export function renderCvHtml(cvData) {
-  const dp = cvData.dados_pessoais;
+function getTemplateCss(templateId) {
+  const baseReset = `
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #ffffff; color: #1f2937; }
+    ul { padding-left: 16px; margin-bottom: 2px; }
+    li { margin-bottom: 2.5px; }
+    .comp-line { margin-bottom: 3.5px; text-align: left; }
+    .item-block { margin-bottom: 6px; }
+    .item-header { margin-bottom: 2px; }
+    .item-period { font-size: 8.8pt; color: #4b5563; }
+    .subrole { margin-top: 4px; }
+    .subrole-title { font-weight: 700; margin-bottom: 2px; }
+    .summary { text-align: left; margin-bottom: 4px; }
+  `;
 
-  const expHtml = cvData.experiencias
+  if (templateId === "moderno") {
+    return `
+      @page { size: A4; margin: 12mm 14mm; }
+      ${baseReset}
+      body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; font-size: 9.6pt; line-height: 1.4; }
+      .header { text-align: left; border-left: 4px solid #0f766e; padding-left: 12px; margin-bottom: 12px; }
+      .name { font-size: 20pt; font-weight: 700; color: #111827; margin-bottom: 2px; }
+      .headline { font-size: 10pt; font-weight: 600; color: #0f766e; margin-bottom: 4px; }
+      .contact, .meta { font-size: 8.6pt; color: #374151; margin-bottom: 2px; }
+      .section-title { font-size: 9.8pt; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1.5px solid #0f766e; padding-bottom: 2px; margin-top: 11px; margin-bottom: 6px; }
+      .company { color: #0f766e; font-weight: 600; }
+    `;
+  }
+
+  if (templateId === "compacto") {
+    return `
+      @page { size: A4; margin: 8.5mm 10.5mm; }
+      ${baseReset}
+      body { font-family: Arial, Helvetica, sans-serif; font-size: 8.8pt; line-height: 1.3; }
+      .header { text-align: left; border-bottom: 1.5px solid #1f2937; padding-bottom: 6px; margin-bottom: 7px; }
+      .name { font-size: 16.5pt; font-weight: 700; color: #111827; margin-bottom: 2px; }
+      .headline { font-size: 9pt; font-weight: 600; color: #374151; margin-bottom: 2px; }
+      .contact, .meta { font-size: 8.2pt; color: #374151; margin-bottom: 1px; }
+      .section-title { font-size: 9pt; font-weight: 700; color: #111827; text-transform: uppercase; border-bottom: 1px solid #9ca3af; padding-bottom: 1.5px; margin-top: 7px; margin-bottom: 4px; letter-spacing: 0.3px; }
+      .item-block { margin-bottom: 4px; }
+      .company { color: #111827; font-weight: 700; }
+      li { margin-bottom: 1.5px; }
+    `;
+  }
+
+  if (templateId === "operacional") {
+    return `
+      @page { size: A4; margin: 12mm 14mm; }
+      ${baseReset}
+      body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; line-height: 1.42; color: #111827; }
+      .header { text-align: left; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
+      .name { font-size: 18.5pt; font-weight: 700; color: #111827; margin-bottom: 3px; }
+      .headline { font-size: 10pt; font-weight: 600; color: #374151; margin-bottom: 4px; }
+      .contact, .meta { font-size: 9pt; color: #1f2937; margin-bottom: 2px; }
+      .section-title { font-size: 10.2pt; font-weight: 700; color: #111827; text-transform: uppercase; background: #f3f4f6; padding: 3px 6px; margin-top: 10px; margin-bottom: 6px; }
+      .company { color: #111827; font-weight: 700; }
+    `;
+  }
+
+  if (templateId === "primeiro-emprego") {
+    return `
+      @page { size: A4; margin: 12mm 14mm; }
+      ${baseReset}
+      body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; font-size: 9.8pt; line-height: 1.42; color: #1f2937; }
+      .header { text-align: left; border-bottom: 2px solid #1d4ed8; padding-bottom: 8px; margin-bottom: 10px; }
+      .name { font-size: 19pt; font-weight: 700; color: #1e3a8a; margin-bottom: 3px; }
+      .headline { font-size: 9.8pt; font-weight: 600; color: #1d4ed8; margin-bottom: 4px; }
+      .contact, .meta { font-size: 8.8pt; color: #374151; margin-bottom: 2px; }
+      .section-title { font-size: 10pt; font-weight: 700; color: #1e3a8a; text-transform: uppercase; border-bottom: 1.2px solid #93c5fd; padding-bottom: 2px; margin-top: 10px; margin-bottom: 6px; letter-spacing: 0.3px; }
+      .company { color: #1e3a8a; font-weight: 600; }
+    `;
+  }
+
+  // Padrão: "executivo" (preserva o layout executivo azul marinho validado na v0.3.0)
+  return `
+    @page { size: A4; margin: 11mm 13mm; }
+    ${baseReset}
+    body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; font-size: 9.6pt; line-height: 1.38; }
+    .header { text-align: center; margin-bottom: 10px; }
+    .name { font-size: 20pt; font-weight: 700; color: #183693; letter-spacing: -0.2px; margin-bottom: 3px; }
+    .headline { font-size: 9.8pt; font-style: italic; color: #1f2937; margin-bottom: 4px; }
+    .contact { font-size: 8.6pt; color: #374151; margin-bottom: 2px; }
+    .meta { font-size: 8.6pt; color: #1f2937; }
+    .section-title { font-size: 10pt; font-weight: 700; color: #183693; text-transform: uppercase; border-bottom: 1.2px solid #183693; padding-bottom: 2px; margin-top: 10px; margin-bottom: 6px; letter-spacing: 0.3px; }
+    .summary { text-align: justify; }
+    .company { color: #183693; font-weight: 600; }
+    li { text-align: justify; }
+  `;
+}
+
+function renderSummarySection(cvData, templateId) {
+  const text = (cvData.resumo && cvData.resumo.trim())
+    ? cvData.resumo
+    : (cvData.objetivo && cvData.objetivo.trim() ? cvData.objetivo : "");
+  if (!text) return "";
+
+  const heading = (templateId === "primeiro-emprego" || (!cvData.resumo && cvData.objetivo))
+    ? "Objetivo Profissional"
+    : "Resumo Profissional";
+
+  return `
+  <section data-section="summary">
+    <h2 class="section-title">${esc(heading)}</h2>
+    <p class="summary">${esc(text)}</p>
+  </section>`;
+}
+
+function renderExperiencesSection(cvData) {
+  const exps = cvData.experiencias || [];
+  if (exps.length === 0) return "";
+
+  const expHtml = exps
     .map((exp) => {
       if (exp.subcargos) {
         const subsHtml = exp.subcargos
@@ -25,190 +139,202 @@ export function renderCvHtml(cvData) {
           <div class="subrole">
             <div class="subrole-title">${esc(sub.titulo)}</div>
             <ul>
-              ${sub.bullets.map((b) => `<li>${esc(b.texto)}</li>`).join("\n")}
+              ${(sub.bullets || []).map((b) => `<li>${esc(b.texto)}</li>`).join("\n")}
             </ul>
           </div>`
           )
           .join("\n");
 
         return `
-        <div class="exp-row">
-          <div class="exp-date">${esc(exp.periodo)}</div>
-          <div class="exp-body">
-            <div class="exp-header"><strong>${esc(exp.titulo_grupo)}</strong>, <span class="company">${esc(exp.empresa)}</span></div>
-            ${subsHtml}
-          </div>
+        <div class="item-block">
+          <div class="item-header"><strong>${esc(exp.titulo_grupo)}</strong>, <span class="company">${esc(exp.empresa)}</span> <span class="item-period">(${esc(exp.periodo)})</span></div>
+          ${subsHtml}
         </div>`;
       }
 
       return `
-      <div class="exp-row">
-        <div class="exp-date">${esc(exp.periodo)}</div>
-        <div class="exp-body">
-          <div class="exp-header"><strong>${esc(exp.titulo)}</strong>, <span class="company">${esc(exp.empresa)}</span></div>
-          <ul>
-            ${exp.bullets.map((b) => `<li>${esc(b.texto)}</li>`).join("\n")}
-          </ul>
-        </div>
+      <div class="item-block">
+        <div class="item-header"><strong>${esc(exp.titulo)}</strong>, <span class="company">${esc(exp.empresa)}</span> <span class="item-period">(${esc(exp.periodo)})</span></div>
+        ${(exp.bullets || []).length > 0 ? `<ul>${exp.bullets.map((b) => `<li>${esc(b.texto)}</li>`).join("\n")}</ul>` : ""}
       </div>`;
     })
     .join("\n");
 
-  const eduHtml = cvData.formacao
+  return `
+  <section data-section="experiences">
+    <h2 class="section-title">Experiência Profissional</h2>
+    ${expHtml}
+  </section>`;
+}
+
+function renderEducationSection(cvData) {
+  const eduList = cvData.formacao || [];
+  if (eduList.length === 0) return "";
+
+  const html = eduList
     .map(
       (edu) => `
-      <div class="edu-row">
-        <div class="exp-date">${esc(edu.periodo)}</div>
-        <div class="exp-body"><strong>${esc(edu.titulo)}</strong> — ${esc(edu.instituicao)}</div>
+      <div class="item-block">
+        <strong>${esc(edu.titulo)}</strong> — ${esc(edu.instituicao)} <span class="item-period">(${esc(edu.periodo)})</span>
       </div>`
     )
     .join("\n");
 
-  const compHtml = cvData.competencias_grupos
+  return `
+  <section data-section="education">
+    <h2 class="section-title">Formação Acadêmica</h2>
+    ${html}
+  </section>`;
+}
+
+function renderCoursesSection(cvData) {
+  const cursos = cvData.cursos || [];
+  if (cursos.length === 0) return "";
+
+  const html = cursos
     .map(
-      (g) => `<p class="comp-line"><strong>${esc(g.label)}:</strong> ${g.itens.map(esc).join(" • ")}</p>`
+      (c) => `<li><strong>${esc(c.titulo)}</strong> — ${esc(c.instituicao)}${c.periodo ? ` (${esc(c.periodo)})` : ""}</li>`
     )
     .join("\n");
+
+  return `
+  <section data-section="courses">
+    <h2 class="section-title">Cursos e Certificações</h2>
+    <ul>${html}</ul>
+  </section>`;
+}
+
+function renderProjectsAndExtracurricularsSection(cvData) {
+  const items = [
+    ...(cvData.projetos || []).map((p) => ({ ...p, kind: "Projeto" })),
+    ...(cvData.atividades_extracurriculares || []).map((a) => ({ ...a, kind: "Atividade" }))
+  ];
+  if (items.length === 0) return "";
+
+  const html = items
+    .map(
+      (it) => `
+      <div class="item-block">
+        <div class="item-header"><strong>${esc(it.titulo)}</strong>${it.periodo ? ` <span class="item-period">(${esc(it.periodo)})</span>` : ""}</div>
+        <p class="summary">${esc(it.descricao || it.texto || "")}</p>
+      </div>`
+    )
+    .join("\n");
+
+  return `
+  <section data-section="projects">
+    <h2 class="section-title">Projetos e Atividades Extracurriculares</h2>
+    ${html}
+  </section>`;
+}
+
+function renderCompetenciesSection(cvData, templateId) {
+  const groups = (cvData.competencias_grupos || []).filter((g) => (g.itens || []).length > 0);
+  if (groups.length === 0) return "";
+
+  const title = templateId === "operacional"
+    ? "Competências Práticas e Diferenciais"
+    : templateId === "primeiro-emprego"
+      ? "Competências Confirmadas"
+      : "Competências, Sistemas e Diferenciais";
+
+  const compHtml = groups
+    .map((g) => `<p class="comp-line"><strong>${esc(g.label)}:</strong> ${g.itens.map(esc).join(" • ")}</p>`)
+    .join("\n");
+
+  return `
+  <section data-section="competencies">
+    <h2 class="section-title">${esc(title)}</h2>
+    ${compHtml}
+  </section>`;
+}
+
+/**
+ * Renderiza HTML ATS-Friendly de coluna única em qualquer um dos 5 moldes oficiais.
+ */
+export function renderCvHtml(cvData, options = {}) {
+  const defaultTpl =
+    cvData.journey_type === "first_job" && (!cvData.experiencias || cvData.experiencias.length === 0)
+      ? "primeiro-emprego"
+      : "executivo";
+
+  const templateId = options.templateId || defaultTpl;
+  if (!AVAILABLE_TEMPLATES.includes(templateId)) {
+    throw new Error(`Molde inválido "${templateId}". Moldes disponíveis: ${AVAILABLE_TEMPLATES.join(", ")}`);
+  }
+
+  const dp = cvData.dados_pessoais || {};
+  const contactParts = [dp.cidade_uf, dp.telefone, dp.email, dp.linkedin_url].filter(Boolean);
+  const metaParts = [];
+  if (dp.idiomas_resumo) metaParts.push(`<strong>Idiomas:</strong> ${esc(dp.idiomas_resumo)}`);
+  if (dp.mobilidade_resumo) metaParts.push(`<strong>Mobilidade:</strong> ${esc(dp.mobilidade_resumo)}`);
+
+  // Ordem de seções adaptada à jornada e ao molde (coluna única sem tabelas complexas)
+  let sectionsHtml = "";
+  if (templateId === "primeiro-emprego") {
+    sectionsHtml = [
+      renderSummarySection(cvData, templateId),
+      renderEducationSection(cvData),
+      renderCoursesSection(cvData),
+      renderProjectsAndExtracurricularsSection(cvData),
+      renderExperiencesSection(cvData),
+      renderCompetenciesSection(cvData, templateId)
+    ].filter(Boolean).join("\n");
+  } else if (templateId === "operacional") {
+    sectionsHtml = [
+      renderSummarySection(cvData, templateId),
+      renderCompetenciesSection(cvData, templateId),
+      renderExperiencesSection(cvData),
+      renderEducationSection(cvData),
+      renderCoursesSection(cvData),
+      renderProjectsAndExtracurricularsSection(cvData)
+    ].filter(Boolean).join("\n");
+  } else {
+    sectionsHtml = [
+      renderSummarySection(cvData, templateId),
+      renderExperiencesSection(cvData),
+      renderEducationSection(cvData),
+      renderCoursesSection(cvData),
+      renderProjectsAndExtracurricularsSection(cvData),
+      renderCompetenciesSection(cvData, templateId)
+    ].filter(Boolean).join("\n");
+  }
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <title>CV — ${esc(dp.nome_completo)}</title>
-  <style>
-    @page { size: A4; margin: 11mm 13mm; }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: "Segoe UI", Arial, Helvetica, sans-serif;
-      color: #1f2937;
-      font-size: 9.6pt;
-      line-height: 1.38;
-      background: #ffffff;
-    }
-    .header { text-align: center; margin-bottom: 10px; }
-    .name {
-      font-size: 20pt;
-      font-weight: 700;
-      color: #183693;
-      letter-spacing: -0.2px;
-      margin-bottom: 3px;
-    }
-    .headline {
-      font-size: 9.8pt;
-      font-style: italic;
-      color: #1f2937;
-      margin-bottom: 4px;
-    }
-    .contact {
-      font-size: 8.6pt;
-      color: #374151;
-      margin-bottom: 2px;
-    }
-    .meta {
-      font-size: 8.6pt;
-      color: #1f2937;
-    }
-    .section-title {
-      font-size: 10pt;
-      font-weight: 700;
-      color: #183693;
-      text-transform: uppercase;
-      border-bottom: 1.2px solid #183693;
-      padding-bottom: 2px;
-      margin-top: 10px;
-      margin-bottom: 6px;
-      letter-spacing: 0.3px;
-    }
-    .summary {
-      text-align: justify;
-      margin-bottom: 4px;
-    }
-    .exp-row, .edu-row {
-      display: flex;
-      align-items: flex-start;
-      margin-bottom: 6px;
-    }
-    .exp-date {
-      width: 115px;
-      flex-shrink: 0;
-      font-size: 9pt;
-      color: #374151;
-      padding-right: 10px;
-    }
-    .exp-body {
-      flex: 1;
-    }
-    .exp-header {
-      margin-bottom: 3px;
-    }
-    .company {
-      color: #183693;
-      font-weight: 600;
-    }
-    .subrole {
-      margin-top: 4px;
-    }
-    .subrole-title {
-      font-weight: 700;
-      margin-bottom: 2px;
-    }
-    ul {
-      padding-left: 16px;
-      margin-bottom: 2px;
-    }
-    li {
-      margin-bottom: 2.5px;
-      text-align: justify;
-    }
-    .comp-line {
-      margin-bottom: 3.5px;
-      text-align: left;
-    }
-  </style>
+  <title>CV — ${esc(dp.nome_completo || "Candidato")}</title>
+  <style>${getTemplateCss(templateId)}</style>
 </head>
-<body>
+<body data-template="${esc(templateId)}" data-renderer-version="${RENDERER_VERSION}">
   <header class="header">
-    <div class="name">${esc(dp.nome_completo)}</div>
-    <div class="headline">${esc(cvData.headline)}</div>
-    <div class="contact">${esc(dp.cidade_uf)} • ${esc(dp.telefone)} • ${esc(dp.email)} • ${esc(dp.linkedin_url)}</div>
-    <div class="meta"><strong>Idiomas:</strong> ${esc(dp.idiomas_resumo)} &nbsp;|&nbsp; <strong>Mobilidade:</strong> ${esc(dp.mobilidade_resumo)}</div>
+    <h1 class="name">${esc(dp.nome_completo || "")}</h1>
+    ${cvData.headline ? `<div class="headline">${esc(cvData.headline)}</div>` : ""}
+    ${contactParts.length ? `<div class="contact">${contactParts.map(esc).join(" • ")}</div>` : ""}
+    ${metaParts.length ? `<div class="meta">${metaParts.join(" &nbsp;|&nbsp; ")}</div>` : ""}
   </header>
-
-  <section>
-    <div class="section-title">Resumo Profissional</div>
-    <p class="summary">${esc(cvData.resumo)}</p>
-  </section>
-
-  <section>
-    <div class="section-title">Experiência Profissional</div>
-    ${expHtml}
-  </section>
-
-  <section>
-    <div class="section-title">Formação Acadêmica</div>
-    ${eduHtml}
-  </section>
-
-  <section>
-    <div class="section-title">Competências, Sistemas e Diferenciais</div>
-    ${compHtml}
-  </section>
+  ${sectionsHtml}
 </body>
 </html>`;
 }
 
 function findBrowserExecutable() {
   const candidates = [
+    process.env.CHROME_PATH,
     "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
-  ];
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome"
+  ].filter(Boolean);
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
 /**
- * Converte HTML local em PDF selecionável usando Edge/Chrome headless (0 tokens, 0 dependências pagas).
+ * Converte HTML local em PDF selecionável usando Edge/Chrome headless (0 tokens, 0 dependências npm).
  */
 export function renderPdfFromHtml(htmlPath, pdfPath) {
   const browser = findBrowserExecutable();

@@ -34,18 +34,23 @@ prospeccao-vagas/
 │   └── schema.sql                    # Planta baixa das 8 tabelas que suportam B2C e B2B
 │
 ├── packages/                         # MOTORES REUTILIZÁVEIS (o "cérebro" da operação)
-│   ├── engine/                       # Motor Zero-Token de ATS, Currículos e Auditoria
-│   │   ├── ats-matcher.mjs           # Calcula o Score ATS ponderado, filtra exclusões e escolhe os melhores blocos (0 tokens)
-│   │   ├── cv-renderer.mjs           # Transforma os blocos escolhidos em HTML bonito e gera o PDF A4
-│   │   ├── sheets-sync.mjs           # Conector que envia vagas/CVs ao Google Sheets sem duplicar linhas
-│   │   ├── linkedin-audit.mjs        # Analisa frequência real de palavras-chave do mercado e preenche Auditoria_LinkedIn
-│   │   └── cli.mjs                   # "Painel de comando" (modo generate individual e batch em lote)
-│   └── collectors/                   # Coletores de Vagas Reais (Fase 2 — 0 tokens)
+│   ├── engine/                       # Motor Zero-Token de Compatibilidade, Currículos e Auditoria
+│   │   ├── ats-matcher.mjs           # Calcula os 3 indicadores explicáveis (Profissional, Requisitos, Documental) e suporta Primeiro Emprego (0 tokens)
+│   │   ├── cv-renderer.mjs           # Renderiza 5 moldes ATS-safe (executivo, moderno, compacto, operacional, primeiro-emprego) em HTML + PDF A4
+│   │   ├── sheets-sync.mjs           # Conector opcional que envia vagas/CVs ao Google Sheets sem duplicar linhas
+│   │   ├── linkedin-audit.mjs        # Analisa frequência real de palavras-chave do mercado de forma 100% dinâmica (sem hardcodes)
+│   │   └── cli.mjs                   # "Painel de comando" (modos generate e batch, com suporte a --template)
+│   └── collectors/                   # Coletores de Vagas Reais (0 tokens)
 │       ├── gupy.mjs                  # Coleta vagas estruturadas do Portal Gupy (__NEXT_DATA__)
 │       ├── linkedin.mjs              # Coleta vagas públicas do LinkedIn Jobs com pausa respeitosa
 │       ├── infojobs.mjs              # Coleta vagas do InfoJobs Brasil lendo JSON-LD (schema.org)
-│       ├── indeed.mjs                # Adapter preparado para captura via Extensão na Fase 3
+│       ├── indeed.mjs                # Adapter preparado para captura assistida/manual
 │       └── prospect.mjs              # Orquestrador: coleta em paralelo -> filtra -> audita LinkedIn -> gera PDFs -> Sheets
+│
+├── tests/                            # TESTES AUTOMATIZADOS (node --test — zero dependências npm)
+│   ├── fixtures/profiles.mjs         # Perfis fictícios/anonimizados (Experiente, Operacional, Primeiro Emprego)
+│   ├── helpers/pdf-text-extractor.mjs# Extrator real de texto de PDFs (FlateDecode + ToUnicode CMap) sem dependências externas
+│   └── unit/                         # Suíte de regressão (ats-matcher, cv-renderer + 5 PDFs, linkedin-audit, sheets-sync)
 │
 ├── output/                           # [PRIVADO - NÃO SOBE] Produtos acabados (HTML, PDF e relatório ATS)
 │   └── cvs_gerados/                  # Onde cada currículo sob medida é salvo
