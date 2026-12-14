@@ -116,11 +116,20 @@ function pickBestOption(options, normJobText, jobKeywords) {
 }
 
 function pickTopN(items, n, normJobText, jobKeywords) {
-  return [...items]
+  const ranked = [...items]
     .map((item) => ({ item, score: scoreBlock(item, normJobText, jobKeywords) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, n)
-    .map((x) => x.item);
+    .sort((a, b) => b.score - a.score);
+
+  const chosen = [];
+  const usedGroups = new Set();
+
+  for (const { item } of ranked) {
+    if (chosen.length >= n) break;
+    if (item.grupo && usedGroups.has(item.grupo)) continue;
+    chosen.push(item);
+    if (item.grupo) usedGroups.add(item.grupo);
+  }
+  return chosen;
 }
 
 /**
