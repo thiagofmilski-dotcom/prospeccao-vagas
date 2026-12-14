@@ -86,8 +86,10 @@ test("Integridade referencial multi-tenant usa chaves estrangeiras compostas e t
   assert.match(m2, /FOREIGN KEY \(org_id, candidate_id, resume_document_id\)\s+REFERENCES public\.resume_documents\(org_id, candidate_id, id\)/);
   assert.match(m3, /FOREIGN KEY \(org_id, candidate_id, resume_document_id\)\s+REFERENCES public\.resume_documents\(org_id, candidate_id, id\)/);
 
-  // Funções SECURITY DEFINER com search_path travado e triggers anti-sequestro
-  assert.match(m5, /SET search_path = public, pg_temp/);
+  // Funções SECURITY DEFINER isoladas no schema private com search_path travado e triggers anti-sequestro
+  assert.match(m5, /CREATE SCHEMA IF NOT EXISTS private;/);
+  assert.match(m5, /SET search_path = public, private, pg_temp/);
+  assert.match(m5, /REVOKE ALL ON FUNCTION private\.app_can_access_candidate/);
   assert.match(m5, /app_prevent_org_id_change/);
   assert.match(m5, /app_prevent_candidate_reassignment/);
 

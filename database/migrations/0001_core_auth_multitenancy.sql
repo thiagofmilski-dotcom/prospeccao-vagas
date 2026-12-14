@@ -5,10 +5,16 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- Função utilitária para atualizar updated_at automaticamente
+-- Schema privado não exposto na Data API (PostgREST) para funções privilegiadas
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC;
+GRANT USAGE ON SCHEMA private TO authenticated;
+
+-- Função utilitária para atualizar updated_at automaticamente (search_path travado)
 CREATE OR REPLACE FUNCTION public.app_set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public, pg_temp
 AS $$
 BEGIN
     NEW.updated_at = NOW();
@@ -48,7 +54,7 @@ CREATE TRIGGER trg_profiles_updated_at
     FOR EACH ROW EXECUTE FUNCTION public.app_set_updated_at();
 
 -- Auto-criação segura de `public.profiles` quando um novo usuário se cadastra via Supabase Auth
-CREATE OR REPLACE FUNCTION public.app_handle_new_auth_user()
+CREATE OR REPLACE FUNCTION private.app_handle_new_auth_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -66,10 +72,12 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION private.app_handle_new_auth_user() FROM PUBLIC;
+
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
-    FOR EACH ROW EXECUTE FUNCTION public.app_handle_new_auth_user();
+    FOR EACH ROW EXECUTE FUNCTION private.app_handle_new_auth_user();
 
 -- 3. Vínculos e Papéis por Organização (um usuário pode pertencer a N organizações com papéis distintos)
 CREATE TABLE IF NOT EXISTS public.organization_memberships (
